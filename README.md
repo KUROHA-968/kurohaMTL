@@ -45,6 +45,7 @@ Run the game in **windowed** or **borderless** mode, start `KurohaMTL.exe`, then
 |---|---|
 | F8 | Drag a box around the game's text (Esc cancels) |
 | F9 | Translate now |
+| F7 | Translate a choice menu: drag a box around all the options. Your F8 text box stays set |
 | F10 | Auto mode on/off: translates each new line once it finishes appearing |
 | F11 | Show/hide the translation box |
 | Ctrl+Shift+Q | Quit (or right-click the translation box) |

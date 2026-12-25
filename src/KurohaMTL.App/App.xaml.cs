@@ -24,7 +24,8 @@ public partial class App : Application
             cfg = AppConfig.Load(Path.Combine(Folder, "config.json"));
             keys =
             [
-                (cfg.HotkeySelectRegion, HotkeyGesture.Parse(cfg.HotkeySelectRegion), SelectRegion),
+                (cfg.HotkeyChoices, HotkeyGesture.Parse(cfg.HotkeyChoices), () => PickBox(_worker!.TranslateChoices)),
+                (cfg.HotkeySelectRegion, HotkeyGesture.Parse(cfg.HotkeySelectRegion), () => PickBox(SetTextBox)),
                 (cfg.HotkeyTranslate, HotkeyGesture.Parse(cfg.HotkeyTranslate), () => _worker!.TranslateNow()),
                 (cfg.HotkeyToggleAuto, HotkeyGesture.Parse(cfg.HotkeyToggleAuto), ToggleAuto),
                 (cfg.HotkeyToggleOverlay, HotkeyGesture.Parse(cfg.HotkeyToggleOverlay), () => _overlay!.ToggleVisible()),
@@ -42,7 +43,7 @@ public partial class App : Application
         MainWindow = _overlay;
         _overlay.Show();
         _overlay.ShowResult("", $"{cfg.HotkeySelectRegion}: select text box    {cfg.HotkeyTranslate}: translate    " +
-                                $"{cfg.HotkeyToggleAuto}: auto mode    {cfg.HotkeyQuit}: quit");
+                                $"{cfg.HotkeyToggleAuto}: auto mode    {cfg.HotkeyChoices}: choice menu    {cfg.HotkeyQuit}: quit");
 
         _worker = new Worker(cfg);
         _worker.Status += s => Dispatcher.BeginInvoke(() => _overlay.SetStatus(s, _worker.Auto));
@@ -68,7 +69,15 @@ public partial class App : Application
                                               : "Select the text box first", _worker.Auto);
     }
 
-    private void SelectRegion()
+    private void SetTextBox(ScreenRegion r)
+    {
+        _worker!.SetRegion(r);
+        _overlay!.PlaceNear(r);
+        _overlay.SetStatus("Text box set", _worker.Auto);
+        SaveRegion(r);
+    }
+
+    private void PickBox(Action<ScreenRegion> onPicked)
     {
         if (_selecting)
             return;
@@ -78,14 +87,9 @@ public partial class App : Application
         selector.Closed += (_, _) =>
         {
             _selecting = false;
-            if (selector.Selected is { } r)
-            {
-                _worker.SetRegion(r);
-                _overlay!.PlaceNear(r);
-                _overlay.SetStatus("Text box set", _worker.Auto);
-                SaveRegion(r);
-            }
             _worker.Paused = false;
+            if (selector.Selected is { } r)
+                onPicked(r);
         };
         selector.Show();
         selector.Activate();

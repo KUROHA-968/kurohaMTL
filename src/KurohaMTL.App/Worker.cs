@@ -10,6 +10,7 @@ internal sealed class Worker(AppConfig cfg)
     private readonly SemaphoreSlim _wake = new(0);
     private readonly ChangeDetector _detector = new(cfg.ChangeThreshold, cfg.StableFrames);
     private volatile Target? _target;
+    private Target? _choices;
     private volatile bool _auto, _paused, _reset;
     private int _manual;
 
@@ -38,6 +39,13 @@ internal sealed class Worker(AppConfig cfg)
             _wake.Release();
     }
 
+    /// <summary>Translates a choice menu once; the saved text box stays as it is.</summary>
+    public void TranslateChoices(ScreenRegion r)
+    {
+        Interlocked.Exchange(ref _choices, new Target(r));
+        _wake.Release();
+    }
+
     public void Start() => Task.Run(LoopAsync);
 
     private async Task LoopAsync()
@@ -48,9 +56,10 @@ internal sealed class Worker(AppConfig cfg)
         {
             await _wake.WaitAsync(_auto ? cfg.PollIntervalMs : Timeout.Infinite);
             bool manual = Interlocked.Exchange(ref _manual, 0) == 1;
-            if (_paused || !(manual || _auto))
+            if (_paused || !(manual || _auto || _choices is not null))
                 continue;
-            if (_target is not { } target)
+            var choices = Interlocked.Exchange(ref _choices, null);
+            if ((choices ?? _target) is not { } target)
             {
                 if (manual)
                     Status?.Invoke("Select the text box first");
@@ -59,6 +68,8 @@ internal sealed class Worker(AppConfig cfg)
 
             try
             {
+                if (choices is not null)
+                    await Task.Delay(200); // let the dimmed selection screen disappear first
                 if (_reset)
                 {
                     _reset = false;
@@ -66,7 +77,8 @@ internal sealed class Worker(AppConfig cfg)
                 }
                 using var frame = ScreenCapture.Grab(target.Region);
                 var thumb = ScreenCapture.Thumb(frame);
-                if (manual)
+                if (choices is not null) { }
+                else if (manual)
                     _detector.MarkDone(thumb);
                 else if (!_detector.Feed(thumb))
                     continue;
@@ -79,11 +91,16 @@ internal sealed class Worker(AppConfig cfg)
                 if (cfg.OcrEngine == "windows")
                 {
                     ocr ??= new WindowsOcr(cfg.SourceLanguage);
-                    result = await translator.TranslateTextAsync(await ocr.ReadAsync(png));
+                    string text = await ocr.ReadAsync(png);
+                    result = choices is not null
+                        ? await translator.TranslateChoicesAsync(text, null)
+                        : await translator.TranslateTextAsync(text);
                 }
                 else
                 {
-                    result = await translator.TranslateImageAsync(png);
+                    result = choices is not null
+                        ? await translator.TranslateChoicesAsync(null, png)
+                        : await translator.TranslateImageAsync(png);
                 }
 
                 if (result.Text.Length == 0)

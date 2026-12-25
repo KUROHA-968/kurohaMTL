@@ -46,6 +46,7 @@ public sealed class AppConfig
     public double OverlayWidth { get; set; } = 720;
 
     // --- Hotkeys ---------------------------------------------------------
+    public string HotkeyChoices { get; set; } = "F7";
     public string HotkeySelectRegion { get; set; } = "F8";
     public string HotkeyTranslate { get; set; } = "F9";
     public string HotkeyToggleAuto { get; set; } = "F10";
