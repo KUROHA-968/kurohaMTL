@@ -1,6 +1,8 @@
-__pycache__/
-*.pyc
-.venv/
-.pytest_cache/
-config.toml
-.kurohamtl_state.json
+bin/
+obj/
+publish/
+TestResults/
+.vs/
+*.user
+config.json
+region.json
