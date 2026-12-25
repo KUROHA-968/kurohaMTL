@@ -82,6 +82,9 @@ public class ConfigTests
     [InlineData("{\"modle\": \"x\"}")]
     [InlineData("{\"effort\": \"fast\"}")]
     [InlineData("{\"ocr_engine\": \"magic\"}")]
+    [InlineData("{\"translator\": \"magic\"}")]
+    [InlineData("{\"ocr_engine\": \"claude\"}")]
+    [InlineData("{\"ollama_url\": \"localhost\"}")]
     [InlineData("{ nope")]
     public void BadConfigIsRejected(string json) => Assert.Throws<InvalidDataException>(() => AppConfig.Load(Write(json)));
 
@@ -96,15 +99,20 @@ public sealed class StubApi : IDisposable
     private readonly Queue<(int Status, string Stop, object? Payload)> _replies;
     public List<JsonElement> Requests { get; } = [];
     public AnthropicClient Client { get; }
+    public string Url { get; }
+    private readonly bool _ollama;
 
-    public StubApi(params (int, string, object?)[] replies)
+    public StubApi(params (int, string, object?)[] replies) : this(false, replies) { }
+
+    public StubApi(bool ollama, params (int, string, object?)[] replies)
     {
+        _ollama = ollama;
         _replies = new(replies);
         var probe = new TcpListener(IPAddress.Loopback, 0);
         probe.Start();
         int port = ((IPEndPoint)probe.LocalEndpoint).Port;
         probe.Stop();
-        string url = $"http://localhost:{port}";
+        string url = Url = $"http://localhost:{port}";
         _listener.Prefixes.Add(url + "/");
         _listener.Start();
         Client = new AnthropicClient { ApiKey = "test", BaseUrl = url, MaxRetries = 0 };
@@ -120,7 +128,7 @@ public sealed class StubApi : IDisposable
             using (var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8))
                 Requests.Add(JsonDocument.Parse(await reader.ReadToEndAsync()).RootElement);
             var (status, stop, payload) = _replies.Dequeue();
-            object body = status == 200
+            object body = _ollama ? new { message = new { role = "assistant", content = payload as string ?? JsonSerializer.Serialize(payload) } } : status == 200
                 ? new
                 {
                     id = "msg_1", type = "message", role = "assistant", model = "claude-opus-5-6",
@@ -153,7 +161,7 @@ public class TranslatorTests
     {
         using var api = new StubApi((200, "end_turn", Reply("Aoi", "おはよう！", "Morning!")),
                                     (200, "end_turn", Reply("", "行こう", "Let's go.")));
-        var t = new Translator(new AppConfig { Glossary = new() { ["勇者"] = "Hero" } }, api.Client);
+        var t = new ClaudeTranslator(new AppConfig { Glossary = new() { ["勇者"] = "Hero" } }, api.Client);
 
         var first = await t.TranslateTextAsync("おはよう！");
         Assert.Equal("Aoi: Morning!", first.Display);
@@ -176,7 +184,7 @@ public class TranslatorTests
     public async Task SendsImageAsPng()
     {
         using var api = new StubApi((200, "end_turn", Reply("", "はい", "Yes.")));
-        var r = await new Translator(new AppConfig(), api.Client).TranslateImageAsync([1, 2, 3]);
+        var r = await new ClaudeTranslator(new AppConfig(), api.Client).TranslateImageAsync([1, 2, 3]);
         Assert.Equal("Yes.", r.Text);
         var block = api.Requests[0].GetProperty("messages")[0].GetProperty("content")[0];
         Assert.Equal("image", block.GetProperty("type").GetString());
@@ -188,7 +196,7 @@ public class TranslatorTests
     public async Task RetriesOnceOnSchemaFailure()
     {
         using var api = new StubApi((200, "schema_enforcement_failed", null), (200, "end_turn", Reply("", "a", "b")));
-        Assert.Equal("b", (await new Translator(new AppConfig(), api.Client).TranslateTextAsync("a")).Text);
+        Assert.Equal("b", (await new ClaudeTranslator(new AppConfig(), api.Client).TranslateTextAsync("a")).Text);
         Assert.Equal(2, api.Requests.Count);
     }
 
@@ -203,7 +211,44 @@ public class TranslatorTests
     {
         using var api = new StubApi((status, kind, null));
         var e = await Assert.ThrowsAsync<TranslationException>(
-            () => new Translator(new AppConfig(), api.Client).TranslateTextAsync("x"));
+            () => new ClaudeTranslator(new AppConfig(), api.Client).TranslateTextAsync("x"));
         Assert.Contains(expected, e.Message);
     }
+}
+
+public class OllamaTests
+{
+    private static OllamaTranslator Make(string url) => new(new AppConfig { OllamaUrl = url });
+
+    [Fact]
+    public async Task TranslatesWithLocalModelAndRetriesBadJson()
+    {
+        using var api = new StubApi(true, (200, "", "not json"),
+            (200, "", new { speaker = "Aoi", source = "おはよう", translation = "Morning!" }));
+        Assert.Equal("Aoi: Morning!", (await Make(api.Url).TranslateTextAsync("おはよう")).Display);
+        Assert.Equal(2, api.Requests.Count);
+        var req = api.Requests[1];
+        Assert.Equal("gemma3:4b", req.GetProperty("model").GetString());
+        Assert.False(req.GetProperty("stream").GetBoolean());
+        Assert.Equal("object", req.GetProperty("format").GetProperty("type").GetString());
+        Assert.Contains("おはよう", req.GetProperty("messages")[1].GetProperty("content").GetString());
+    }
+
+    [Fact]
+    public async Task MissingModelSaysHowToGetIt()
+    {
+        using var api = new StubApi(true, (404, "", null));
+        var e = await Assert.ThrowsAsync<TranslationException>(() => Make(api.Url).TranslateTextAsync("x"));
+        Assert.Contains("ollama pull gemma3:4b", e.Message);
+    }
+
+    [Fact]
+    public async Task NotRunningIsExplained()
+    {
+        var e = await Assert.ThrowsAsync<TranslationException>(() => Make("http://localhost:1").TranslateTextAsync("x"));
+        Assert.Contains("Can't reach Ollama", e.Message);
+    }
+
+    [Fact]
+    public void FreeTranslatorIsTheDefault() => Assert.IsType<OllamaTranslator>(Translator.Create(new AppConfig()));
 }

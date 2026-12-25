@@ -7,6 +7,11 @@ namespace KurohaMTL;
 public sealed class AppConfig
 {
     // --- Translation -----------------------------------------------------
+    /// <summary>"ollama": free, runs on this PC. "claude": Claude API, paid, needs a key.</summary>
+    public string Translator { get; set; } = "ollama";
+    public string OllamaModel { get; set; } = "gemma3:4b";
+    public string OllamaUrl { get; set; } = "http://localhost:11434";
+    /// <summary>Claude model, used when translator is "claude".</summary>
     public string Model { get; set; } = "claude-opus-5-6";
     /// <summary>low (fastest) | medium | high | xhigh | max. Opus 5.6 always thinks; effort sets how much.</summary>
     public string Effort { get; set; } = "low";
@@ -21,10 +26,10 @@ public sealed class AppConfig
 
     // --- OCR -------------------------------------------------------------
     /// <summary>
-    /// "claude": send the screenshot, Claude reads and translates it in one step.
+    /// "claude": (only with translator "claude") send the screenshot, Claude reads and translates it in one step.
     /// "windows": Windows' built-in OCR (needs the Japanese language pack), only text is sent.
     /// </summary>
-    public string OcrEngine { get; set; } = "claude";
+    public string OcrEngine { get; set; } = "windows";
 
     // --- Auto mode -------------------------------------------------------
     public int PollIntervalMs { get; set; } = 400;
@@ -75,8 +80,14 @@ public sealed class AppConfig
 
     public void Validate()
     {
-        if (!Translator.EffortLevels.ContainsKey(Effort))
-            throw new InvalidDataException($"effort must be one of {string.Join(", ", Translator.EffortLevels.Keys)}");
+        if (Translator is not ("ollama" or "claude"))
+            throw new InvalidDataException("translator must be \"ollama\" or \"claude\"");
+        if (OcrEngine == "claude" && Translator != "claude")
+            throw new InvalidDataException("ocr_engine \"claude\" only works with translator \"claude\"; use \"windows\"");
+        if (!Uri.TryCreate(OllamaUrl, UriKind.Absolute, out var url) || url.Scheme is not ("http" or "https"))
+            throw new InvalidDataException("ollama_url must be an address such as http://localhost:11434");
+        if (!ClaudeTranslator.EffortLevels.ContainsKey(Effort))
+            throw new InvalidDataException($"effort must be one of {string.Join(", ", ClaudeTranslator.EffortLevels.Keys)}");
         if (PollIntervalMs < 50)
             throw new InvalidDataException("poll_interval_ms must be at least 50");
         if (OcrEngine is not ("claude" or "windows"))
