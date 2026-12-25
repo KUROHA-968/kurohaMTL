@@ -1,6 +1,6 @@
 # kurohaMTL
 
-A live game translator for Windows. It reads Japanese text from the screen and shows an English translation in a small box that stays on top of the game. Claude does the translating. Because it only looks at the screen, it isn't tied to one game engine.
+A live game translator for Windows. It reads Japanese text from the screen and shows an English translation in a small box that stays on top of the game. By default it is free: the translation runs on your own PC with [Ollama](https://ollama.com). You can switch to the Claude API for better quality. Because it only looks at the screen, it isn't tied to one game engine.
 
 ## Get it
 
@@ -8,9 +8,22 @@ Open the repository's **Actions** tab, pick the latest successful **build** run,
 
 Needs 64-bit Windows 10 version 2004 or newer, or Windows 11.
 
-## Sign in to the Claude API
+## Set up the free translator
 
-You need a Claude Console account; usage is billed to it.
+1. Install Ollama from https://ollama.com/download.
+2. Download the translation model (a few GB), once:
+
+   ```
+   ollama pull gemma3:4b
+   ```
+
+3. In Windows' language settings, add **Japanese** so Windows can read Japanese text on screen.
+
+No account or key is needed, and your text stays on your PC. The model shares memory with your game, so a graphics card with room to spare helps; without one, each line takes longer. `ollama_model` in `config.json` picks a different model.
+
+## Or use Claude (paid)
+
+Set `"translator": "claude"` in `config.json`. Usage is billed to your Claude Console account. Sign in with:
 
 ```
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
@@ -21,6 +34,8 @@ To use an API key instead, run this and then restart kurohaMTL:
 ```
 setx ANTHROPIC_API_KEY "your-key"
 ```
+
+With Claude you can also set `"ocr_engine": "claude"`, which sends a picture of the text box and handles stylised fonts best. The text box and the last few lines are sent to the Claude API for each translation. If the model declines a line, the API may retry it on a fallback model.
 
 ## Use it
 
@@ -43,12 +58,9 @@ If the game runs as administrator, run kurohaMTL as administrator too, or the ho
 Copy `config.example.json` to `config.json` in the same folder and edit it. The most useful settings:
 
 - `game_notes` and `glossary`: characters, setting and fixed names.
-- `ocr_engine`: `claude` sends a picture of the text box and handles stylised fonts best. `windows` reads the text on your PC and sends only the text, which is cheaper; it needs Japanese added in Windows' language settings.
-- `effort`: `low` is fastest; `medium` or `high` is more careful.
+- `effort` (Claude only): `low` is fastest; `medium` or `high` is more careful.
 - `change_threshold`: raise it if a moving background causes repeats, lower it if short lines are missed.
-- `model`: `claude-opus-5-6` by default. It needs 30-day data retention on your Claude organization; with zero data retention use `claude-opus-5-5`.
-
-The text box (as a picture or text) and the last few lines are sent to the Claude API for each translation. If the model declines a line, the API may retry it on a fallback model.
+- `model` (Claude only): `claude-opus-5-6` by default. It needs 30-day data retention on your Claude organization; with zero data retention use `claude-opus-5-5`.
 
 ## Build it yourself
 
@@ -59,4 +71,4 @@ dotnet test tests/KurohaMTL.Tests
 dotnet publish src/KurohaMTL.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish
 ```
 
-`src/KurohaMTL.Core` holds the settings, change detection and Claude requests; `src/KurohaMTL.App` is the Windows interface.
+`src/KurohaMTL.Core` holds the settings, change detection and translators; `src/KurohaMTL.App` is the Windows interface.

@@ -74,7 +74,7 @@ internal sealed class Worker(AppConfig cfg)
                 Status?.Invoke("Translating…");
                 var clock = Stopwatch.StartNew();
                 byte[] png = ScreenCapture.ToPng(frame);
-                translator ??= new Translator(cfg);
+                translator ??= Translator.Create(cfg);
                 Translation result;
                 if (cfg.OcrEngine == "windows")
                 {

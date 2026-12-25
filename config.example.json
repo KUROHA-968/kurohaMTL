@@ -3,6 +3,12 @@
   // Every setting is optional.
 
   // --- Translation ---
+  // "ollama" = free, runs on your PC (install Ollama from ollama.com first)
+  // "claude" = Claude API, paid, needs a key, better quality
+  "translator": "ollama",
+  "ollama_model": "gemma3:4b",  // bigger models translate better but need more memory
+
+  // Only used with "claude":
   "model": "claude-opus-5-6",
   "effort": "low",            // low = fastest; medium / high = more careful
   "source_language": "Japanese",
@@ -20,9 +26,9 @@
   },
 
   // --- Reading the screen ---
-  // "claude"  = send the screenshot, Claude reads and translates it in one step
-  // "windows" = Windows' built-in OCR, only the text is sent (cheaper)
-  "ocr_engine": "claude",
+  // "windows" = Windows' built-in OCR (needs Japanese added in Windows' language settings)
+  // "claude"  = Claude reads the screenshot itself; only with "translator": "claude"
+  "ocr_engine": "windows",
 
   // --- Auto mode ---
   "poll_interval_ms": 400,

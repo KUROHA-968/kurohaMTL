@@ -1,8 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using Anthropic;
-using Anthropic.Exceptions;
-using Anthropic.Models.Beta.Messages;
 
 namespace KurohaMTL;
 
@@ -14,21 +11,10 @@ public sealed record Translation(string Speaker, string Source, string Text)
 
 public sealed class TranslationException(string message, Exception? inner = null) : Exception(message, inner);
 
-/// <summary>Translates game text with Claude, keeping recent lines as context.</summary>
-public sealed class Translator
+/// <summary>Shared prompt, context and caching. Subclasses send the request to one service.</summary>
+public abstract class Translator
 {
-    public const string FallbackBeta = "server-side-fallback-2026-07-01";
-
-    public static readonly IReadOnlyDictionary<string, Effort> EffortLevels = new Dictionary<string, Effort>
-    {
-        ["low"] = Anthropic.Models.Beta.Messages.Effort.Low,
-        ["medium"] = Anthropic.Models.Beta.Messages.Effort.Medium,
-        ["high"] = Anthropic.Models.Beta.Messages.Effort.High,
-        ["xhigh"] = Anthropic.Models.Beta.Messages.Effort.Xhigh,
-        ["max"] = Anthropic.Models.Beta.Messages.Effort.Max,
-    };
-
-    private static readonly Dictionary<string, JsonElement> Schema = new()
+    protected static readonly Dictionary<string, JsonElement> Schema = new()
     {
         ["type"] = JsonSerializer.SerializeToElement("object"),
         ["properties"] = JsonSerializer.SerializeToElement(new
@@ -41,15 +27,16 @@ public sealed class Translator
         ["additionalProperties"] = JsonSerializer.SerializeToElement(false),
     };
 
-    private readonly AppConfig _cfg;
-    private readonly AnthropicClient _client;
+    protected readonly AppConfig Cfg;
     private readonly Queue<Translation> _history = new();
     private readonly Dictionary<string, Translation> _cache = new();
 
-    public Translator(AppConfig cfg, AnthropicClient? client = null)
+    public static Translator Create(AppConfig cfg) =>
+        cfg.Translator == "claude" ? new ClaudeTranslator(cfg) : new OllamaTranslator(cfg);
+
+    protected Translator(AppConfig cfg)
     {
-        _cfg = cfg;
-        _client = client ?? new AnthropicClient();
+        Cfg = cfg;
         SystemPrompt = BuildSystemPrompt(cfg);
     }
 
@@ -89,26 +76,16 @@ public sealed class Translator
             return Translation.Empty;
         if (_cache.TryGetValue(text, out var cached))
             return cached;
-        var result = await RequestAsync(new List<BetaContentBlockParam>
-        {
-            new BetaTextBlockParam { Text = ContextBlock() + $"Translate this {_cfg.SourceLanguage} game text (from OCR):\n\n{text}" },
-        }, ct);
+        var result = await RequestAsync(ContextBlock() + $"Translate this {Cfg.SourceLanguage} game text (from OCR):\n\n{text}", null, ct);
         _cache[text] = result;
         return result;
     }
 
     public Task<Translation> TranslateImageAsync(byte[] png, CancellationToken ct = default) =>
-        RequestAsync(new List<BetaContentBlockParam>
-        {
-            new BetaImageBlockParam
-            {
-                Source = new BetaBase64ImageSource { Data = Convert.ToBase64String(png), MediaType = MediaType.ImagePng },
-            },
-            new BetaTextBlockParam
-            {
-                Text = ContextBlock() + $"This is a screenshot of a game's text box. Read the {_cfg.SourceLanguage} text in it and translate it.",
-            },
-        }, ct);
+        RequestAsync(ContextBlock() + $"This is a screenshot of a game's text box. Read the {Cfg.SourceLanguage} text in it and translate it.", png, ct);
+
+    /// <summary>Returns the reply's JSON, or null if the service could not match the schema.</summary>
+    protected abstract Task<string?> CompleteAsync(string prompt, byte[]? png, CancellationToken ct);
 
     private string ContextBlock()
     {
@@ -120,69 +97,12 @@ public sealed class Translator
         return sb.AppendLine().ToString();
     }
 
-    private async Task<Translation> RequestAsync(List<BetaContentBlockParam> content, CancellationToken ct)
+    private async Task<Translation> RequestAsync(string prompt, byte[]? png, CancellationToken ct)
     {
-        string lastProblem = "";
         for (int attempt = 0; attempt < 2; attempt++) // one retry if the reply misses the schema
         {
-            BetaMessage response;
-            try
-            {
-                response = await _client.Beta.Messages.Create(new MessageCreateParams
-                {
-                    Model = _cfg.Model,
-                    MaxTokens = 4000,
-                    Betas = [FallbackBeta],
-                    Fallbacks = new Default(),
-                    System = new List<BetaTextBlockParam>
-                    {
-                        new() { Text = SystemPrompt, CacheControl = new BetaCacheControlEphemeral() },
-                    },
-                    Messages = [new BetaUserMessageParam { Content = content }],
-                    OutputConfig = new BetaOutputConfig
-                    {
-                        Effort = EffortLevels[_cfg.Effort],
-                        Format = new BetaJsonOutputFormat { Schema = Schema },
-                    },
-                }, ct);
-            }
-            catch (AnthropicUnauthorizedException e)
-            {
-                throw new TranslationException("Not signed in to the Claude API: run `ant auth login` or set ANTHROPIC_API_KEY.", e);
-            }
-            catch (AnthropicNotFoundException e)
-            {
-                throw new TranslationException($"Model \"{_cfg.Model}\" not found.", e);
-            }
-            catch (AnthropicRateLimitException e)
-            {
-                throw new TranslationException("Rate limited by the Claude API; try again shortly.", e);
-            }
-            catch (AnthropicApiException e)
-            {
-                throw new TranslationException($"Claude API error {(int)e.StatusCode}: {e.Message}", e);
-            }
-            catch (AnthropicIOException e)
-            {
-                throw new TranslationException("Could not reach the Claude API (network error).", e);
-            }
-
-            string stop = response.StopReason?.Raw() ?? "";
-            if (stop == "schema_enforcement_failed")
-            {
-                lastProblem = "the reply did not match the expected format";
+            if (await CompleteAsync(prompt, png, ct) is not { } json)
                 continue;
-            }
-            if (stop == "refusal")
-                throw new TranslationException("Claude declined to translate this text.");
-            if (stop != "end_turn")
-                throw new TranslationException($"No usable reply (stop reason: {stop}).");
-
-            string json = "";
-            foreach (var block in response.Content.Reverse())
-            {
-                if (block.TryPickText(out BetaTextBlock? tb)) { json = tb.Text; break; }
-            }
             Translation result;
             try
             {
@@ -195,18 +115,17 @@ public sealed class Translator
             }
             catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
             {
-                lastProblem = "the reply was not valid JSON";
                 continue;
             }
 
             if (result.Text.Length > 0)
             {
                 _history.Enqueue(result);
-                while (_history.Count > Math.Max(0, _cfg.ContextLines))
+                while (_history.Count > Math.Max(0, Cfg.ContextLines))
                     _history.Dequeue();
             }
             return result;
         }
-        throw new TranslationException($"Translation failed: {lastProblem}.");
+        throw new TranslationException("Translation failed: the reply was not in the expected format.");
     }
 }
