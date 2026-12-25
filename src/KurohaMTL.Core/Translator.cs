@@ -54,7 +54,7 @@ public abstract class Translator
         sb.AppendLine("- Keep honorifics (-san, -chan, senpai) and romanise names with Hepburn unless the glossary says otherwise.");
         sb.AppendLine("- The text may come from OCR and contain misread characters. Infer the intended text from context, and put your corrected reading in `source`.");
         sb.AppendLine("- If a speaker name is shown (a name box, or 【Name】 styling), put the translated name in `speaker` and only the spoken line in `translation`. Otherwise leave `speaker` empty.");
-        sb.AppendLine("- Ignore UI chrome such as buttons, menus or Auto/Skip/Log labels unless that is the only text.");
+        sb.AppendLine("- Ignore UI chrome such as buttons, menus or Auto/Skip/Log labels unless that is the only text or you are asked for the player's choices.");
         sb.AppendLine("- If there is no readable text, return empty strings.");
         if (!string.IsNullOrWhiteSpace(cfg.GameNotes))
         {
@@ -87,6 +87,22 @@ public abstract class Translator
     /// <summary>Returns the reply's JSON, or null if the service could not match the schema.</summary>
     protected abstract Task<string?> CompleteAsync(string prompt, byte[]? png, CancellationToken ct);
 
+    /// <summary>Translates a menu of choices, one numbered line each. Give either OCR text or a screenshot.</summary>
+    public Task<Translation> TranslateChoicesAsync(string? text, byte[]? png, CancellationToken ct = default)
+    {
+        if (png is null && string.IsNullOrWhiteSpace(text))
+            return Task.FromResult(Translation.Empty);
+        string source = png is null ? $"this {Cfg.SourceLanguage} text (from OCR)" : "this screenshot";
+        string prompt = ContextBlock()
+            + $"The game is asking the player to pick an option. Translate every option in {source} separately. "
+            + "In `translation`, write one option per line, in the original order, numbered \"1. \", \"2. \" and so on. "
+            + "Never merge, skip or answer them. If an option clearly wraps onto a second line, treat it as one. "
+            + "In `source`, write the original options one per line. Leave `speaker` empty.";
+        if (png is null)
+            prompt += "\n\n" + text!.Trim();
+        return RequestAsync(prompt, png, ct, remember: false);
+    }
+
     private string ContextBlock()
     {
         if (_history.Count == 0)
@@ -97,7 +113,7 @@ public abstract class Translator
         return sb.AppendLine().ToString();
     }
 
-    private async Task<Translation> RequestAsync(string prompt, byte[]? png, CancellationToken ct)
+    private async Task<Translation> RequestAsync(string prompt, byte[]? png, CancellationToken ct, bool remember = true)
     {
         for (int attempt = 0; attempt < 2; attempt++) // one retry if the reply misses the schema
         {
@@ -118,7 +134,7 @@ public abstract class Translator
                 continue;
             }
 
-            if (result.Text.Length > 0)
+            if (remember && result.Text.Length > 0)
             {
                 _history.Enqueue(result);
                 while (_history.Count > Math.Max(0, Cfg.ContextLines))

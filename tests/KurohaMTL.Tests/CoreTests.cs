@@ -235,6 +235,20 @@ public class OllamaTests
     }
 
     [Fact]
+    public async Task ChoicesKeepEveryLineAndStayOutOfContext()
+    {
+        using var api = new StubApi(true,
+            (200, "", new { speaker = "", source = "行く\n行かない", translation = "1. Go\n2. Don't go" }),
+            (200, "", new { speaker = "", source = "はい", translation = "Yes" }));
+        var t = Make(api.Url);
+        Assert.Equal("1. Go\n2. Don't go", (await t.TranslateChoicesAsync("行く\n行かない", null)).Display);
+        await t.TranslateTextAsync("はい");
+        string Prompt(int i) => api.Requests[i].GetProperty("messages")[1].GetProperty("content").GetString()!;
+        Assert.Contains("行く\n行かない", Prompt(0));
+        Assert.DoesNotContain("Don't go", Prompt(1));
+    }
+
+    [Fact]
     public async Task MissingModelSaysHowToGetIt()
     {
         using var api = new StubApi(true, (404, "", null));
