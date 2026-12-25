@@ -1,0 +1,4 @@
+anthropic>=2.25
+pillow>=10
+mss>=9
+pynput>=1.7

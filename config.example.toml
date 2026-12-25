@@ -1,0 +1,43 @@
+# Copy this file to config.toml and edit. Every setting is optional.
+
+# --- Translation ---------------------------------------------------------
+model = "claude-opus-5-6"
+effort = "low"              # low = fastest; medium / high = more careful
+source_language = "Japanese"
+target_language = "English"
+context_lines = 6           # recent lines sent along for consistent names/tone
+
+# Tell the translator about the game: setting, characters, tone.
+game_notes = """
+A school-life visual novel. Aoi is the protagonist's cheerful childhood friend;
+Rin is the aloof student council president who speaks formally.
+"""
+
+# --- OCR -----------------------------------------------------------------
+# claude | windows | tesseract | manga   (see README)
+ocr_engine = "claude"
+
+# --- Auto mode -----------------------------------------------------------
+poll_interval_ms = 400
+change_threshold = 6.0      # raise if animated backgrounds trigger re-translation
+stable_frames = 2           # wait for typewriter text to finish
+
+# --- Overlay -------------------------------------------------------------
+font_family = "Segoe UI"
+font_size = 16
+show_original = true
+overlay_opacity = 0.85
+overlay_width = 720
+
+# --- Hotkeys (pynput syntax: "<f9>", "<ctrl>+<alt>+t", ...) ---------------
+hotkey_select_region = "<f8>"
+hotkey_translate = "<f9>"
+hotkey_toggle_auto = "<f10>"
+hotkey_toggle_overlay = "<f11>"
+hotkey_quit = "<ctrl>+<shift>+q"
+
+# Fixed renderings for names and terms. Keep this table at the end of the file.
+[glossary]
+"葵" = "Aoi"
+"凛" = "Rin"
+"生徒会長" = "Student Council President"
