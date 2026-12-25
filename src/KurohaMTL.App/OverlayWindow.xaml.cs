@@ -1,0 +1,94 @@
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+
+namespace KurohaMTL.App;
+
+/// <summary>Always-on-top translation box. It also receives the global hotkeys.</summary>
+public partial class OverlayWindow : Window
+{
+    private readonly bool _showOriginal;
+    private readonly Dictionary<int, Action> _hotkeys = new();
+    private IntPtr _hwnd;
+
+    public OverlayWindow(AppConfig cfg)
+    {
+        InitializeComponent();
+        _showOriginal = cfg.ShowOriginal;
+        Width = cfg.OverlayWidth;
+        Backdrop.Opacity = Math.Clamp(cfg.OverlayOpacity, 0.05, 1);
+        FontFamily = new FontFamily(cfg.FontFamily);
+        TranslationText.FontSize = cfg.FontSize;
+        OriginalText.FontSize = Math.Max(10, cfg.FontSize - 4);
+        MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        _hwnd = new WindowInteropHelper(this).Handle;
+        // Clicking the overlay must not take keyboard focus away from the game.
+        Native.SetWindowLong(_hwnd, Native.GwlExStyle,
+            Native.GetWindowLong(_hwnd, Native.GwlExStyle) | Native.WsExNoActivate | Native.WsExToolWindow);
+        // Leave the overlay out of screen captures so it can't translate itself (Windows 10 2004+).
+        Native.SetWindowDisplayAffinity(_hwnd, Native.WdaExcludeFromCapture);
+        HwndSource.FromHwnd(_hwnd)!.AddHook(WndProc);
+    }
+
+    /// <summary>Returns false if another program already owns the hotkey.</summary>
+    public bool AddHotkey(HotkeyGesture g, Action action)
+    {
+        int id = _hotkeys.Count + 1;
+        if (!Native.RegisterHotKey(_hwnd, id, g.Modifiers, g.VirtualKey))
+            return false;
+        _hotkeys[id] = action;
+        return true;
+    }
+
+    public void SetStatus(string text, bool auto) => StatusText.Text = auto ? "[AUTO] " + text : text;
+
+    public void ShowResult(string original, string translation)
+    {
+        OriginalText.Text = original;
+        OriginalText.Visibility = _showOriginal && original.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        TranslationText.Text = translation;
+    }
+
+    public void ToggleVisible()
+    {
+        if (IsVisible) Hide(); else Show();
+    }
+
+    /// <summary>Just below the text box, or above it when there is no room below.</summary>
+    public void PlaceNear(ScreenRegion r)
+    {
+        const int gap = 8;
+        UpdateLayout();
+        int height = (int)(ActualHeight * VisualTreeHelper.GetDpi(this).DpiScaleY);
+        var screen = Native.VirtualScreen();
+        int y = r.Top + r.Height + gap;
+        if (y + height > screen.Top + screen.Height)
+            y = Math.Max(screen.Top, r.Top - height - gap);
+        Native.Move(_hwnd, r.Left, y);
+    }
+
+    private void OnQuit(object sender, RoutedEventArgs e) => Close();
+
+    protected override void OnClosed(EventArgs e)
+    {
+        foreach (int id in _hotkeys.Keys)
+            Native.UnregisterHotKey(_hwnd, id);
+        base.OnClosed(e);
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == Native.WmHotkey && _hotkeys.TryGetValue((int)wParam, out var action))
+        {
+            handled = true;
+            action();
+        }
+        return IntPtr.Zero;
+    }
+}

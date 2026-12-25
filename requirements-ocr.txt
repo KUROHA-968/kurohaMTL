@@ -1,4 +1,0 @@
-# Optional local OCR engines. Install only the one you set as ocr_engine.
-winocr          # ocr_engine = "windows"  (Windows 10/11 + Japanese OCR language pack)
-# pytesseract   # ocr_engine = "tesseract" (also install Tesseract with jpn data)
-# manga-ocr     # ocr_engine = "manga"     (large download, needs PyTorch)

@@ -1,0 +1,45 @@
+{
+  // Copy this file to config.json, next to KurohaMTL.exe, and edit it.
+  // Every setting is optional.
+
+  // --- Translation ---
+  "model": "claude-opus-5-6",
+  "effort": "low",            // low = fastest; medium / high = more careful
+  "source_language": "Japanese",
+  "target_language": "English",
+  "context_lines": 6,         // recent lines sent along for consistent names and tone
+
+  // Tell the translator about the game: setting, characters, tone.
+  // Example: "School-life story. Aoi is a cheerful childhood friend; Rin speaks formally."
+  "game_notes": "",
+
+  // Fixed renderings for names and terms. Replace these examples with your game's.
+  "glossary": {
+    "葵": "Aoi",
+    "生徒会長": "Student Council President"
+  },
+
+  // --- Reading the screen ---
+  // "claude"  = send the screenshot, Claude reads and translates it in one step
+  // "windows" = Windows' built-in OCR, only the text is sent (cheaper)
+  "ocr_engine": "claude",
+
+  // --- Auto mode ---
+  "poll_interval_ms": 400,
+  "change_threshold": 0.5,    // % of the box that must change; raise if a moving background causes repeats; lower if short lines are missed
+  "stable_frames": 2,         // how long text must stay still before translating
+
+  // --- Overlay ---
+  "font_family": "Segoe UI",
+  "font_size": 18,
+  "show_original": true,
+  "overlay_opacity": 0.85,
+  "overlay_width": 720,
+
+  // --- Hotkeys ---
+  "hotkey_select_region": "F8",
+  "hotkey_translate": "F9",
+  "hotkey_toggle_auto": "F10",
+  "hotkey_toggle_overlay": "F11",
+  "hotkey_quit": "Ctrl+Shift+Q"
+}
