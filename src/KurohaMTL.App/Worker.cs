@@ -50,7 +50,7 @@ internal sealed class Worker(AppConfig cfg)
 
     private async Task LoopAsync()
     {
-        Translator? translator = null;
+        GoogleTranslator? translator = null;
         WindowsOcr? ocr = null;
         while (true)
         {
@@ -86,22 +86,12 @@ internal sealed class Worker(AppConfig cfg)
                 Status?.Invoke("Translating…");
                 var clock = Stopwatch.StartNew();
                 byte[] png = ScreenCapture.ToPng(frame);
-                translator ??= Translator.Create(cfg);
-                Translation result;
-                if (cfg.OcrEngine == "windows")
-                {
-                    ocr ??= new WindowsOcr(cfg.SourceLanguage);
-                    string text = await ocr.ReadAsync(png);
-                    result = choices is not null
-                        ? await translator.TranslateChoicesAsync(text, null)
-                        : await translator.TranslateTextAsync(text);
-                }
-                else
-                {
-                    result = choices is not null
-                        ? await translator.TranslateChoicesAsync(null, png)
-                        : await translator.TranslateImageAsync(png);
-                }
+                translator ??= new GoogleTranslator(cfg);
+                ocr ??= new WindowsOcr(cfg.SourceLanguage);
+                string text = await ocr.ReadAsync(png);
+                var result = choices is not null
+                    ? await translator.TranslateChoicesAsync(text)
+                    : await translator.TranslateTextAsync(text);
 
                 if (result.Text.Length == 0)
                 {

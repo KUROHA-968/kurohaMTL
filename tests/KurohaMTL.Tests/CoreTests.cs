@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
-using Anthropic;
 using KurohaMTL;
 
 namespace KurohaMTL.Tests;
@@ -80,44 +79,51 @@ public class ConfigTests
 
     [Theory]
     [InlineData("{\"modle\": \"x\"}")]
-    [InlineData("{\"effort\": \"fast\"}")]
-    [InlineData("{\"ocr_engine\": \"magic\"}")]
-    [InlineData("{\"translator\": \"magic\"}")]
-    [InlineData("{\"ocr_engine\": \"claude\"}")]
-    [InlineData("{\"ollama_url\": \"localhost\"}")]
+    [InlineData("{\"translator\": \"ollama\"}")]
+    [InlineData("{\"target_language\": \"Klingonese\"}")]
+    [InlineData("{\"poll_interval_ms\": 1}")]
     [InlineData("{ nope")]
     public void BadConfigIsRejected(string json) => Assert.Throws<InvalidDataException>(() => AppConfig.Load(Write(json)));
 
     [Fact]
-    public void MissingFileGivesDefaults() => Assert.Equal("claude-opus-5-6", AppConfig.Load("/no/such/file").Model);
+    public void MissingFileGivesDefaults() => Assert.Equal("Japanese", AppConfig.Load("/no/such/file").SourceLanguage);
 }
 
-/// <summary>Minimal stand-in for the Claude API: returns queued replies, records request bodies.</summary>
+public class LanguageTests
+{
+    [Theory]
+    [InlineData("Japanese", "ja")]
+    [InlineData("english", "en")]
+    [InlineData("Thai", "th")]
+    [InlineData("Traditional Chinese", "zh-TW")]
+    [InlineData("pt-BR", "pt-BR")]
+    [InlineData("Klingonese", null)]
+    public void FindsCodes(string language, string? code) => Assert.Equal(code, LanguageCodes.Find(language));
+}
+
+/// <summary>Minimal stand-in for Google Translate: returns queued replies, records requests.</summary>
 public sealed class StubApi : IDisposable
 {
     private readonly HttpListener _listener = new();
-    private readonly Queue<(int Status, string Stop, object? Payload)> _replies;
-    public List<JsonElement> Requests { get; } = [];
-    public AnthropicClient Client { get; }
+    private readonly Queue<(int Status, string Body)> _replies;
+    public List<(JsonElement Body, string? Key)> Requests { get; } = [];
     public string Url { get; }
-    private readonly bool _ollama;
 
-    public StubApi(params (int, string, object?)[] replies) : this(false, replies) { }
-
-    public StubApi(bool ollama, params (int, string, object?)[] replies)
+    public StubApi(params (int, string)[] replies)
     {
-        _ollama = ollama;
         _replies = new(replies);
         var probe = new TcpListener(IPAddress.Loopback, 0);
         probe.Start();
         int port = ((IPEndPoint)probe.LocalEndpoint).Port;
         probe.Stop();
-        string url = Url = $"http://localhost:{port}";
-        _listener.Prefixes.Add(url + "/");
+        Url = $"http://localhost:{port}/";
+        _listener.Prefixes.Add(Url);
         _listener.Start();
-        Client = new AnthropicClient { ApiKey = "test", BaseUrl = url, MaxRetries = 0 };
         _ = Task.Run(Serve);
     }
+
+    public static (int, string) Ok(params string[] texts) => (200, JsonSerializer.Serialize(
+        new { data = new { translations = texts.Select(t => new { translatedText = t }) } }));
 
     private async Task Serve()
     {
@@ -126,143 +132,86 @@ public sealed class StubApi : IDisposable
             HttpListenerContext ctx;
             try { ctx = await _listener.GetContextAsync(); } catch { return; }
             using (var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8))
-                Requests.Add(JsonDocument.Parse(await reader.ReadToEndAsync()).RootElement);
-            var (status, stop, payload) = _replies.Dequeue();
-            object body = _ollama ? new { message = new { role = "assistant", content = payload as string ?? JsonSerializer.Serialize(payload) } } : status == 200
-                ? new
-                {
-                    id = "msg_1", type = "message", role = "assistant", model = "claude-opus-5-6",
-                    content = payload is null ? Array.Empty<object>() :
-                    [
-                        new { type = "thinking", thinking = "", signature = "s" },
-                        new { type = "text", text = JsonSerializer.Serialize(payload) },
-                    ],
-                    stop_reason = stop, stop_sequence = (string?)null,
-                    usage = new { input_tokens = 1, output_tokens = 1 },
-                }
-                : new { type = "error", error = new { type = stop, message = "nope" } };
-            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(body);
+                Requests.Add((JsonDocument.Parse(await reader.ReadToEndAsync()).RootElement, ctx.Request.Headers["X-Goog-Api-Key"]));
+            var (status, body) = _replies.Dequeue();
             ctx.Response.StatusCode = status;
-            ctx.Response.ContentType = "application/json";
-            await ctx.Response.OutputStream.WriteAsync(bytes);
+            await ctx.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(body));
             ctx.Response.Close();
         }
     }
 
+    public string[] Lines(int request) =>
+        Requests[request].Body.GetProperty("q").EnumerateArray().Select(q => q.GetString()!).ToArray();
+
     public void Dispose() => _listener.Close();
 }
 
-public class TranslatorTests
+public class GoogleTests
 {
-    private static object Reply(string speaker, string source, string translation) => new { speaker, source, translation };
+    private static GoogleTranslator Make(string url, Dictionary<string, string>? glossary = null) =>
+        new(new AppConfig { GoogleApiKey = "test-key", Glossary = glossary ?? new() }, url);
 
     [Fact]
-    public async Task SendsExpectedRequestThenCachesAndAddsContext()
+    public async Task JoinsWrappedLinesDecodesAndCaches()
     {
-        using var api = new StubApi((200, "end_turn", Reply("Aoi", "おはよう！", "Morning!")),
-                                    (200, "end_turn", Reply("", "行こう", "Let's go.")));
-        var t = new ClaudeTranslator(new AppConfig { Glossary = new() { ["勇者"] = "Hero" } }, api.Client);
+        using var api = new StubApi(StubApi.Ok("Let&#39;s go &amp; see."));
+        var t = Make(api.Url);
+        var first = await t.TranslateTextAsync("行って\r\nみよう");
+        Assert.Equal("Let's go & see.", first.Display);
+        Assert.Equal("行って\nみよう", first.Source);
+        Assert.Same(first, await t.TranslateTextAsync("行って\nみよう"));
 
-        var first = await t.TranslateTextAsync("おはよう！");
-        Assert.Equal("Aoi: Morning!", first.Display);
-        var req = api.Requests[0];
-        Assert.Equal("claude-opus-5-6", req.GetProperty("model").GetString());
-        Assert.Equal("default", req.GetProperty("fallbacks").GetString());
-        Assert.Equal("low", req.GetProperty("output_config").GetProperty("effort").GetString());
-        Assert.Equal("json_schema", req.GetProperty("output_config").GetProperty("format").GetProperty("type").GetString());
-        Assert.Contains("勇者 = Hero", req.GetProperty("system")[0].GetProperty("text").GetString());
-
-        Assert.Same(first, await t.TranslateTextAsync("おはよう！"));
-        Assert.Single(api.Requests);
-
-        await t.TranslateTextAsync("行こう");
-        string text = api.Requests[1].GetProperty("messages")[0].GetProperty("content")[0].GetProperty("text").GetString()!;
-        Assert.Contains("Aoi: Morning!", text);
+        var (body, key) = Assert.Single(api.Requests);
+        Assert.Equal(new[] { "行ってみよう" }, api.Lines(0));
+        Assert.Equal("ja", body.GetProperty("source").GetString());
+        Assert.Equal("en", body.GetProperty("target").GetString());
+        Assert.Equal("test-key", key);
     }
 
     [Fact]
-    public async Task SendsImageAsPng()
+    public async Task NameBoxBecomesSpeaker()
     {
-        using var api = new StubApi((200, "end_turn", Reply("", "はい", "Yes.")));
-        var r = await new ClaudeTranslator(new AppConfig(), api.Client).TranslateImageAsync([1, 2, 3]);
-        Assert.Equal("Yes.", r.Text);
-        var block = api.Requests[0].GetProperty("messages")[0].GetProperty("content")[0];
-        Assert.Equal("image", block.GetProperty("type").GetString());
-        Assert.Equal("image/png", block.GetProperty("source").GetProperty("media_type").GetString());
-        Assert.Equal("AQID", block.GetProperty("source").GetProperty("data").GetString());
+        using var api = new StubApi(StubApi.Ok("Aoi", "\"Morning!\""));
+        Assert.Equal("Aoi: \"Morning!\"", (await Make(api.Url).TranslateTextAsync("葵\n「おは\nよう」")).Display);
+        Assert.Equal(new[] { "葵", "「おはよう」" }, api.Lines(0));
     }
 
     [Fact]
-    public async Task RetriesOnceOnSchemaFailure()
+    public async Task GlossaryTermsAreProtectedLongestFirst()
     {
-        using var api = new StubApi((200, "schema_enforcement_failed", null), (200, "end_turn", Reply("", "a", "b")));
-        Assert.Equal("b", (await new ClaudeTranslator(new AppConfig(), api.Client).TranslateTextAsync("a")).Text);
-        Assert.Equal(2, api.Requests.Count);
+        using var api = new StubApi(StubApi.Ok("<span translate=\"no\">Tom &amp; Co</span> is here"));
+        var t = Make(api.Url, new() { ["生徒"] = "Student", ["生徒会"] = "Tom & Co" });
+        Assert.Equal("Tom & Co is here", (await t.TranslateTextAsync("<生徒会だ")).Text);
+        Assert.Equal("&lt;<span translate=\"no\">Tom &amp; Co</span>だ", api.Lines(0)[0]);
+    }
+
+    [Fact]
+    public async Task ChoicesAreTranslatedSeparatelyAndNumbered()
+    {
+        using var api = new StubApi(StubApi.Ok("Go", "Don&#39;t go"));
+        Assert.Equal("1. Go\n2. Don't go", (await Make(api.Url).TranslateChoicesAsync("行く\n行かない")).Display);
+        Assert.Equal(new[] { "行く", "行かない" }, api.Lines(0));
     }
 
     [Theory]
-    [InlineData(200, "refusal", "declined")]
-    [InlineData(200, "max_tokens", "max_tokens")]
-    [InlineData(401, "authentication_error", "Not signed in")]
-    [InlineData(404, "not_found_error", "not found")]
-    [InlineData(429, "rate_limit_error", "Rate limited")]
-    [InlineData(500, "api_error", "500")]
-    public async Task FailuresBecomeReadableErrors(int status, string kind, string expected)
+    [InlineData(403, "{\"error\":{\"message\":\"API key not valid.\"}}", "403: API key not valid.")]
+    [InlineData(500, "oops", "500: no details")]
+    [InlineData(200, "{}", "unexpected reply")]
+    public async Task FailuresBecomeReadableErrors(int status, string body, string expected)
     {
-        using var api = new StubApi((status, kind, null));
-        var e = await Assert.ThrowsAsync<TranslationException>(
-            () => new ClaudeTranslator(new AppConfig(), api.Client).TranslateTextAsync("x"));
+        using var api = new StubApi((status, body));
+        var e = await Assert.ThrowsAsync<TranslationException>(() => Make(api.Url).TranslateTextAsync("x"));
         Assert.Contains(expected, e.Message);
     }
-}
-
-public class OllamaTests
-{
-    private static OllamaTranslator Make(string url) => new(new AppConfig { OllamaUrl = url });
 
     [Fact]
-    public async Task TranslatesWithLocalModelAndRetriesBadJson()
-    {
-        using var api = new StubApi(true, (200, "", "not json"),
-            (200, "", new { speaker = "Aoi", source = "おはよう", translation = "Morning!" }));
-        Assert.Equal("Aoi: Morning!", (await Make(api.Url).TranslateTextAsync("おはよう")).Display);
-        Assert.Equal(2, api.Requests.Count);
-        var req = api.Requests[1];
-        Assert.Equal("gemma3:4b", req.GetProperty("model").GetString());
-        Assert.False(req.GetProperty("stream").GetBoolean());
-        Assert.Equal("object", req.GetProperty("format").GetProperty("type").GetString());
-        Assert.Contains("おはよう", req.GetProperty("messages")[1].GetProperty("content").GetString());
-    }
-
-    [Fact]
-    public async Task ChoicesKeepEveryLineAndStayOutOfContext()
-    {
-        using var api = new StubApi(true,
-            (200, "", new { speaker = "", source = "行く\n行かない", translation = "1. Go\n2. Don't go" }),
-            (200, "", new { speaker = "", source = "はい", translation = "Yes" }));
-        var t = Make(api.Url);
-        Assert.Equal("1. Go\n2. Don't go", (await t.TranslateChoicesAsync("行く\n行かない", null)).Display);
-        await t.TranslateTextAsync("はい");
-        string Prompt(int i) => api.Requests[i].GetProperty("messages")[1].GetProperty("content").GetString()!;
-        Assert.Contains("行く\n行かない", Prompt(0));
-        Assert.DoesNotContain("Don't go", Prompt(1));
-    }
-
-    [Fact]
-    public async Task MissingModelSaysHowToGetIt()
-    {
-        using var api = new StubApi(true, (404, "", null));
-        var e = await Assert.ThrowsAsync<TranslationException>(() => Make(api.Url).TranslateTextAsync("x"));
-        Assert.Contains("ollama pull gemma3:4b", e.Message);
-    }
-
-    [Fact]
-    public async Task NotRunningIsExplained()
+    public async Task OfflineIsExplained()
     {
         var e = await Assert.ThrowsAsync<TranslationException>(() => Make("http://localhost:1").TranslateTextAsync("x"));
-        Assert.Contains("Can't reach Ollama", e.Message);
+        Assert.Contains("Can't reach Google Translate", e.Message);
     }
 
     [Fact]
-    public void FreeTranslatorIsTheDefault() => Assert.IsType<OllamaTranslator>(Translator.Create(new AppConfig()));
+    public async Task EmptyTextSendsNothing() =>
+        Assert.Same(Translation.Empty, await Make("http://localhost:1").TranslateTextAsync(" \n "));
 }

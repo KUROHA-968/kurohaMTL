@@ -3,32 +3,17 @@
   // Every setting is optional.
 
   // --- Translation ---
-  // "ollama" = free, runs on your PC (install Ollama from ollama.com first)
-  // "claude" = Claude API, paid, needs a key, better quality
-  "translator": "ollama",
-  "ollama_model": "gemma3:4b",  // bigger models translate better but need more memory
-
-  // Only used with "claude":
-  "model": "claude-opus-5-6",
-  "effort": "low",            // low = fastest; medium / high = more careful
+  // Uses the Google Cloud Translation API v2. Paste your API key here,
+  // or leave this empty and set the GOOGLE_TRANSLATE_API_KEY environment variable.
+  "google_api_key": "",
   "source_language": "Japanese",
   "target_language": "English",
-  "context_lines": 6,         // recent lines sent along for consistent names and tone
-
-  // Tell the translator about the game: setting, characters, tone.
-  // Example: "School-life story. Aoi is a cheerful childhood friend; Rin speaks formally."
-  "game_notes": "",
 
   // Fixed renderings for names and terms. Replace these examples with your game's.
   "glossary": {
     "葵": "Aoi",
     "生徒会長": "Student Council President"
   },
-
-  // --- Reading the screen ---
-  // "windows" = Windows' built-in OCR (needs Japanese added in Windows' language settings)
-  // "claude"  = Claude reads the screenshot itself; only with "translator": "claude"
-  "ocr_engine": "windows",
 
   // --- Auto mode ---
   "poll_interval_ms": 400,

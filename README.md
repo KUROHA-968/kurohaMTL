@@ -1,6 +1,6 @@
 # kurohaMTL
 
-A live game translator for Windows. It reads Japanese text from the screen and shows an English translation in a small box that stays on top of the game. By default it is free: the translation runs on your own PC with [Ollama](https://ollama.com). You can switch to the Claude API for better quality. Because it only looks at the screen, it isn't tied to one game engine.
+A live game translator for Windows. It reads Japanese text from the screen and shows an English translation in a small box that stays on top of the game. Windows reads the text on your PC, and [Google Cloud Translation](https://cloud.google.com/translate) (API v2) translates it. Because it only looks at the screen, it isn't tied to one game engine.
 
 ## Get it
 
@@ -8,34 +8,21 @@ Open the repository's **Actions** tab, pick the latest successful **build** run,
 
 Needs 64-bit Windows 10 version 2004 or newer, or Windows 11.
 
-## Set up the free translator
+## Set up
 
-1. Install Ollama from https://ollama.com/download.
-2. Download the translation model (a few GB), once:
+1. In the [Google Cloud console](https://console.cloud.google.com), create a project, turn on billing and enable the **Cloud Translation API**.
+2. Under **APIs & Services > Credentials**, create an API key. Restrict it to the Cloud Translation API.
+3. Copy `config.example.json` to `config.json` in the same folder and paste the key into `google_api_key`. Or run this and then restart kurohaMTL:
 
    ```
-   ollama pull gemma3:4b
+   setx GOOGLE_TRANSLATE_API_KEY "your-key"
    ```
 
-3. In Windows' language settings, add **Japanese** so Windows can read Japanese text on screen.
+4. In Windows' language settings, add **Japanese** so Windows can read Japanese text on screen.
 
-No account or key is needed, and your text stays on your PC. The model shares memory with your game, so a graphics card with room to spare helps; without one, each line takes longer. `ollama_model` in `config.json` picks a different model.
+Google charges by the number of characters, with a free monthly allowance; see [their pricing](https://cloud.google.com/translate/pricing). You can set a quota in the console to cap your use. The text read from the box is sent to Google; the picture of your screen is not. Keep your key private: don't share your `config.json`.
 
-## Or use Claude (paid)
-
-Set `"translator": "claude"` in `config.json`. Usage is billed to your Claude Console account. Sign in with:
-
-```
-ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
-```
-
-To use an API key instead, run this and then restart kurohaMTL:
-
-```
-setx ANTHROPIC_API_KEY "your-key"
-```
-
-With Claude you can also set `"ocr_engine": "claude"`, which sends a picture of the text box and handles stylised fonts best. The text box and the last few lines are sent to the Claude API for each translation. If the model declines a line, the API may retry it on a fallback model.
+If you used an older version, start from a fresh `config.json`: the Ollama and Claude settings (`translator`, `model`, `ocr_engine`, `game_notes` and so on) are gone, and kurohaMTL stops with an error if it finds them.
 
 ## Use it
 
@@ -58,10 +45,9 @@ If the game runs as administrator, run kurohaMTL as administrator too, or the ho
 
 Copy `config.example.json` to `config.json` in the same folder and edit it. The most useful settings:
 
-- `game_notes` and `glossary`: characters, setting and fixed names.
-- `effort` (Claude only): `low` is fastest; `medium` or `high` is more careful.
+- `source_language` and `target_language`: a name such as `Japanese` or a code such as `ja`.
+- `glossary`: fixed translations for names and terms.
 - `change_threshold`: raise it if a moving background causes repeats, lower it if short lines are missed.
-- `model` (Claude only): `claude-opus-5-6` by default. It needs 30-day data retention on your Claude organization; with zero data retention use `claude-opus-5-5`.
 
 ## Build it yourself
 
@@ -72,4 +58,4 @@ dotnet test tests/KurohaMTL.Tests
 dotnet publish src/KurohaMTL.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish
 ```
 
-`src/KurohaMTL.Core` holds the settings, change detection and translators; `src/KurohaMTL.App` is the Windows interface.
+`src/KurohaMTL.Core` holds the settings, change detection and translator; `src/KurohaMTL.App` is the Windows interface.
