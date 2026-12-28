@@ -50,7 +50,7 @@ internal sealed class Worker(AppConfig cfg)
 
     private async Task LoopAsync()
     {
-        GoogleTranslator? translator = null;
+        Translator? translator = null;
         WindowsOcr? ocr = null;
         while (true)
         {
@@ -86,7 +86,7 @@ internal sealed class Worker(AppConfig cfg)
                 Status?.Invoke("Translating…");
                 var clock = Stopwatch.StartNew();
                 byte[] png = ScreenCapture.ToPng(frame);
-                translator ??= new GoogleTranslator(cfg);
+                translator ??= Translator.Create(cfg);
                 ocr ??= new WindowsOcr(cfg.SourceLanguage);
                 string text = await ocr.ReadAsync(png);
                 var result = choices is not null
