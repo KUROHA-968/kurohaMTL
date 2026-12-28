@@ -6,6 +6,7 @@
         ShowInTaskbar="False" WindowStartupLocation="CenterScreen">
     <Window.ContextMenu>
         <ContextMenu>
+            <MenuItem x:Name="HideItem" Header="Hide this window" Click="OnHide" Visibility="Collapsed" />
             <MenuItem Header="Open settings" Click="OnSettings" />
             <MenuItem Header="Quit kurohaMTL" Click="OnQuit" />
         </ContextMenu>

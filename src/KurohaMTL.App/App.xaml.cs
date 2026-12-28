@@ -14,7 +14,11 @@ public partial class App : Application
     private static readonly string ConfigPath = Path.Combine(Folder, "config.json");
 
     private Worker? _worker;
-    private OverlayWindow? _overlay;
+    private OverlayWindow? _overlay; // F8 text box
+    private OverlayWindow? _choices; // F7 choice menu, shown only when needed
+    private ScreenRegion _choicesRegion;
+    private string _lastLine = "";
+    private bool _restoreChoices;
     private bool _selecting;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -30,11 +34,11 @@ public partial class App : Application
             cfg = AppConfig.Load(ConfigPath);
             keys =
             [
-                (cfg.HotkeyChoices, HotkeyGesture.Parse(cfg.HotkeyChoices), () => PickBox(_worker!.TranslateChoices)),
+                (cfg.HotkeyChoices, HotkeyGesture.Parse(cfg.HotkeyChoices), () => PickBox(TranslateChoices)),
                 (cfg.HotkeySelectRegion, HotkeyGesture.Parse(cfg.HotkeySelectRegion), () => PickBox(SetTextBox)),
                 (cfg.HotkeyTranslate, HotkeyGesture.Parse(cfg.HotkeyTranslate), () => _worker!.TranslateNow()),
                 (cfg.HotkeyToggleAuto, HotkeyGesture.Parse(cfg.HotkeyToggleAuto), ToggleAuto),
-                (cfg.HotkeyToggleOverlay, HotkeyGesture.Parse(cfg.HotkeyToggleOverlay), () => _overlay!.ToggleVisible()),
+                (cfg.HotkeyToggleOverlay, HotkeyGesture.Parse(cfg.HotkeyToggleOverlay), ToggleOverlays),
                 (cfg.HotkeyQuit, HotkeyGesture.Parse(cfg.HotkeyQuit), Shutdown),
             ];
         }
@@ -48,13 +52,21 @@ public partial class App : Application
         _overlay = new OverlayWindow(cfg);
         MainWindow = _overlay;
         _overlay.SettingsRequested += OpenSettings;
+        _choices = new OverlayWindow(cfg, choices: true);
+        _choices.SettingsRequested += OpenSettings;
         _overlay.Show();
         _overlay.ShowResult("", $"{cfg.HotkeySelectRegion}: select text box    {cfg.HotkeyTranslate}: translate    " +
                                 $"{cfg.HotkeyToggleAuto}: auto mode    {cfg.HotkeyChoices}: choice menu    {cfg.HotkeyQuit}: quit");
 
         _worker = new Worker(cfg);
-        _worker.Status += s => Dispatcher.BeginInvoke(() => _overlay.SetStatus(s, _worker.Auto));
-        _worker.Result += r => Dispatcher.BeginInvoke(() => _overlay.ShowResult(r.Source, r.Display));
+        _worker.Status += (s, choices) => Dispatcher.BeginInvoke(() =>
+        {
+            if (choices)
+                _choices.SetStatus("Choices: " + s, false);
+            else
+                _overlay.SetStatus(s, _worker.Auto);
+        });
+        _worker.Result += (r, choices) => Dispatcher.BeginInvoke(() => ShowResult(r, choices));
 
         var taken = keys.Where(k => !_overlay.AddHotkey(k.Gesture, k.Action)).Select(k => k.Name).ToList();
         _overlay.SetStatus(taken.Count > 0
@@ -80,6 +92,51 @@ public partial class App : Application
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception)
         {
             _overlay!.SetStatus("⚠ Can't open config.json: " + e.Message, _worker!.Auto);
+        }
+    }
+
+    private void TranslateChoices(ScreenRegion r)
+    {
+        _choicesRegion = r;
+        _restoreChoices = false;
+        _choices!.ShowResult("", "");
+        _choices.SetStatus("Choices: Translating…", false);
+        _choices.Show();
+        _choices.PlaceNear(r);
+        _worker!.TranslateChoices(r);
+    }
+
+    private void ShowResult(Translation r, bool choices)
+    {
+        if (choices)
+        {
+            _choices!.ShowResult(r.Source, r.Display);
+            if (_choices.IsVisible && !_choices.Dragged)
+                _choices.PlaceNear(_choicesRegion); // it has grown to fit the text
+            return;
+        }
+        _overlay!.ShowResult(r.Source, r.Display);
+        if (r.Source != _lastLine) // the story has moved on, so the player has chosen
+        {
+            _choices!.Hide();
+            _restoreChoices = false;
+        }
+        _lastLine = r.Source;
+    }
+
+    private void ToggleOverlays()
+    {
+        if (_overlay!.IsVisible)
+        {
+            _restoreChoices = _choices!.IsVisible;
+            _overlay.Hide();
+            _choices.Hide();
+        }
+        else
+        {
+            _overlay.Show();
+            if (_restoreChoices)
+                _choices!.Show();
         }
     }
 
