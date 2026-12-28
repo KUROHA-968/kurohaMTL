@@ -47,6 +47,16 @@ public sealed class AppConfig
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
+    /// <summary>Writes the commented default settings if there is no file yet. Never touches an existing one.</summary>
+    public static void CreateIfMissing(string path)
+    {
+        if (File.Exists(path))
+            return;
+        using var defaults = typeof(AppConfig).Assembly.GetManifestResourceStream("config.example.json")!;
+        using var file = new FileStream(path, FileMode.CreateNew);
+        defaults.CopyTo(file);
+    }
+
     public static AppConfig Load(string path)
     {
         if (!File.Exists(path))

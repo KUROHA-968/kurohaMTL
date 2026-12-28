@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
@@ -9,6 +11,7 @@ public partial class App : Application
 {
     private static readonly string Folder = AppContext.BaseDirectory;
     private static readonly string StatePath = Path.Combine(Folder, "region.json");
+    private static readonly string ConfigPath = Path.Combine(Folder, "config.json");
 
     private Worker? _worker;
     private OverlayWindow? _overlay;
@@ -17,11 +20,14 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        try { AppConfig.CreateIfMissing(ConfigPath); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // read-only folder: use the defaults
+
         AppConfig cfg;
         (string Name, HotkeyGesture Gesture, Action Action)[] keys;
         try
         {
-            cfg = AppConfig.Load(Path.Combine(Folder, "config.json"));
+            cfg = AppConfig.Load(ConfigPath);
             keys =
             [
                 (cfg.HotkeyChoices, HotkeyGesture.Parse(cfg.HotkeyChoices), () => PickBox(_worker!.TranslateChoices)),
@@ -41,6 +47,7 @@ public partial class App : Application
 
         _overlay = new OverlayWindow(cfg);
         MainWindow = _overlay;
+        _overlay.SettingsRequested += OpenSettings;
         _overlay.Show();
         _overlay.ShowResult("", $"{cfg.HotkeySelectRegion}: select text box    {cfg.HotkeyTranslate}: translate    " +
                                 $"{cfg.HotkeyToggleAuto}: auto mode    {cfg.HotkeyChoices}: choice menu    {cfg.HotkeyQuit}: quit");
@@ -60,6 +67,20 @@ public partial class App : Application
             _overlay.PlaceNear(saved);
         }
         _worker.Start();
+    }
+
+    private void OpenSettings()
+    {
+        try
+        {
+            AppConfig.CreateIfMissing(ConfigPath);
+            Process.Start(new ProcessStartInfo("notepad.exe") { ArgumentList = { ConfigPath } })?.Dispose();
+            _overlay!.SetStatus("Save config.json, then restart kurohaMTL", _worker!.Auto);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception)
+        {
+            _overlay!.SetStatus("⚠ Can't open config.json: " + e.Message, _worker!.Auto);
+        }
     }
 
     private void ToggleAuto()

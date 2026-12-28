@@ -24,6 +24,9 @@ jobs:
           Start-Sleep -Seconds 10
           if ($p.HasExited) { throw "KurohaMTL.exe exited with code $($p.ExitCode)" }
           Stop-Process -Id $p.Id
+          $p.WaitForExit()
+          if (!(Test-Path publish/config.json)) { throw "config.json was not created on first start" }
+          Remove-Item publish/config.json # keep it out of the download, so updating never overwrites settings
       - uses: actions/upload-artifact@v4
         with:
           name: KurohaMTL-windows

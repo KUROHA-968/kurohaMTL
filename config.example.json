@@ -1,6 +1,6 @@
 {
-  // Copy this file to config.json, next to KurohaMTL.exe, and edit it.
-  // Every setting is optional.
+  // kurohaMTL settings. The program reads config.json, next to KurohaMTL.exe.
+  // Save the file and restart kurohaMTL to apply changes.
 
   // --- Translation ---
   // Uses the Google Cloud Translation API v2. Paste your API key here,
@@ -9,10 +9,10 @@
   "source_language": "Japanese",
   "target_language": "English",
 
-  // Fixed renderings for names and terms. Replace these examples with your game's.
+  // Fixed renderings for names and terms. Remove the // to use a line.
   "glossary": {
-    "葵": "Aoi",
-    "生徒会長": "Student Council President"
+    // "葵": "Aoi",
+    // "生徒会長": "Student Council President"
   },
 
   // --- Auto mode ---
