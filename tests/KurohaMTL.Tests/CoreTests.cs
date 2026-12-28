@@ -72,9 +72,21 @@ public class ConfigTests
         var cfg = AppConfig.Load(Path.Combine(AppContext.BaseDirectory, "config.example.json"));
         Assert.Equal("Japanese", cfg.SourceLanguage);
         Assert.Equal("English", cfg.TargetLanguage);
-        Assert.Equal("Aoi", cfg.Glossary["葵"]);
+        Assert.Empty(cfg.Glossary); // the examples must not affect real translations
         foreach (var h in new[] { cfg.HotkeySelectRegion, cfg.HotkeyTranslate, cfg.HotkeyToggleAuto, cfg.HotkeyToggleOverlay, cfg.HotkeyQuit })
             HotkeyGesture.Parse(h);
+    }
+
+    [Fact]
+    public void CreatesDefaultConfigOnceAndKeepsEdits()
+    {
+        string path = Path.Combine(Directory.CreateTempSubdirectory().FullName, "config.json");
+        AppConfig.CreateIfMissing(path);
+        Assert.Equal("Japanese", AppConfig.Load(path).SourceLanguage);
+
+        File.WriteAllText(path, "{\"google_api_key\": \"mine\"}");
+        AppConfig.CreateIfMissing(path);
+        Assert.Equal("mine", AppConfig.Load(path).GoogleApiKey);
     }
 
     [Theory]

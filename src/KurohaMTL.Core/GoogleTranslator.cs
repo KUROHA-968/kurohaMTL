@@ -94,7 +94,7 @@ public sealed class GoogleTranslator
     private async Task<List<string>> RequestAsync(List<string> lines, CancellationToken ct)
     {
         if (_key.Length == 0)
-            throw new TranslationException($"No Google API key. Set google_api_key in config.json or {KeyVariable}, then restart.");
+            throw new TranslationException($"No Google API key. Right-click here, choose Open settings, fill in google_api_key, then restart.");
 
         using var request = new HttpRequestMessage(HttpMethod.Post, _url)
         {

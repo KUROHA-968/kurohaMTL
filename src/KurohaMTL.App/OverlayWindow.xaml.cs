@@ -12,6 +12,8 @@ public partial class OverlayWindow : Window
     private readonly Dictionary<int, Action> _hotkeys = new();
     private IntPtr _hwnd;
 
+    public event Action? SettingsRequested;
+
     public OverlayWindow(AppConfig cfg)
     {
         InitializeComponent();
@@ -72,6 +74,8 @@ public partial class OverlayWindow : Window
             y = Math.Max(screen.Top, r.Top - height - gap);
         Native.Move(_hwnd, r.Left, y);
     }
+
+    private void OnSettings(object sender, RoutedEventArgs e) => SettingsRequested?.Invoke();
 
     private void OnQuit(object sender, RoutedEventArgs e) => Close();
 
