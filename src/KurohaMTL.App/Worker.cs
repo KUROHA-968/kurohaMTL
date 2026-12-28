@@ -14,8 +14,9 @@ internal sealed class Worker(AppConfig cfg)
     private volatile bool _auto, _paused, _reset;
     private int _manual;
 
-    public event Action<string>? Status;
-    public event Action<Translation>? Result;
+    /// <summary>The flag is true when the event is about a choice menu, not the text box.</summary>
+    public event Action<string, bool>? Status;
+    public event Action<Translation, bool>? Result;
 
     public bool HasRegion => _target is not null;
     public bool Paused { get => _paused; set => _paused = value; }
@@ -62,7 +63,7 @@ internal sealed class Worker(AppConfig cfg)
             if ((choices ?? _target) is not { } target)
             {
                 if (manual)
-                    Status?.Invoke("Select the text box first");
+                    Status?.Invoke("Select the text box first", false);
                 continue;
             }
 
@@ -83,7 +84,7 @@ internal sealed class Worker(AppConfig cfg)
                 else if (!_detector.Feed(thumb))
                     continue;
 
-                Status?.Invoke("Translating…");
+                Status?.Invoke("Translating…", choices is not null);
                 var clock = Stopwatch.StartNew();
                 byte[] png = ScreenCapture.ToPng(frame);
                 translator ??= Translator.Create(cfg);
@@ -95,15 +96,15 @@ internal sealed class Worker(AppConfig cfg)
 
                 if (result.Text.Length == 0)
                 {
-                    Status?.Invoke("No text found");
+                    Status?.Invoke("No text found", choices is not null);
                     continue;
                 }
-                Result?.Invoke(result);
-                Status?.Invoke($"{clock.Elapsed.TotalSeconds:0.0}s");
+                Result?.Invoke(result, choices is not null);
+                Status?.Invoke($"{clock.Elapsed.TotalSeconds:0.0}s", choices is not null);
             }
             catch (Exception e) // one failed line must not stop the translator
             {
-                Status?.Invoke("⚠ " + e.Message);
+                Status?.Invoke("⚠ " + e.Message, choices is not null);
             }
         }
     }

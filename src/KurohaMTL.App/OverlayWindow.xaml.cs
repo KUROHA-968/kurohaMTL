@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -5,25 +6,37 @@ using System.Windows.Media;
 
 namespace KurohaMTL.App;
 
-/// <summary>Always-on-top translation box. It also receives the global hotkeys.</summary>
+/// <summary>Always-on-top translation box. The main one also receives the global hotkeys.</summary>
 public partial class OverlayWindow : Window
 {
-    private readonly bool _showOriginal;
+    private readonly bool _showOriginal, _isChoices;
     private readonly Dictionary<int, Action> _hotkeys = new();
     private IntPtr _hwnd;
 
     public event Action? SettingsRequested;
 
-    public OverlayWindow(AppConfig cfg)
+    /// <summary>True if the user has moved the window since it was last placed.</summary>
+    public bool Dragged { get; private set; }
+
+    public OverlayWindow(AppConfig cfg, bool choices = false)
     {
         InitializeComponent();
+        _isChoices = choices;
+        HideItem.Visibility = choices ? Visibility.Visible : Visibility.Collapsed;
         _showOriginal = cfg.ShowOriginal;
         Width = cfg.OverlayWidth;
         Backdrop.Opacity = Math.Clamp(cfg.OverlayOpacity, 0.05, 1);
         FontFamily = new FontFamily(cfg.FontFamily);
         TranslationText.FontSize = cfg.FontSize;
         OriginalText.FontSize = Math.Max(10, cfg.FontSize - 4);
-        MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+        MouseLeftButtonDown += (_, e) => 
+        {
+            if (e.ButtonState != MouseButtonState.Pressed)
+                return;
+            double left = Left, top = Top;
+            DragMove();
+            Dragged |= Left != left || Top != top;
+        };
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -57,27 +70,37 @@ public partial class OverlayWindow : Window
         TranslationText.Text = translation;
     }
 
-    public void ToggleVisible()
-    {
-        if (IsVisible) Hide(); else Show();
-    }
-
     /// <summary>Just below the text box, or above it when there is no room below.</summary>
     public void PlaceNear(ScreenRegion r)
     {
         const int gap = 8;
         UpdateLayout();
-        int height = (int)(ActualHeight * VisualTreeHelper.GetDpi(this).DpiScaleY);
+        var dpi = VisualTreeHelper.GetDpi(this);
+        int width = (int)(ActualWidth * dpi.DpiScaleX), height = (int)(ActualHeight * dpi.DpiScaleY);
         var screen = Native.VirtualScreen();
         int y = r.Top + r.Height + gap;
         if (y + height > screen.Top + screen.Height)
             y = Math.Max(screen.Top, r.Top - height - gap);
-        Native.Move(_hwnd, r.Left, y);
+        int x = Math.Max(screen.Left, Math.Min(r.Left, screen.Left + screen.Width - width));
+        Native.Move(_hwnd, x, y);
+        Dragged = false;
     }
 
     private void OnSettings(object sender, RoutedEventArgs e) => SettingsRequested?.Invoke();
 
-    private void OnQuit(object sender, RoutedEventArgs e) => Close();
+    private void OnHide(object sender, RoutedEventArgs e) => Hide();
+
+    private void OnQuit(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (_isChoices) // a closed window can't be shown again; quitting ignores this
+        {
+            e.Cancel = true;
+            Hide();
+        }
+        base.OnClosing(e);
+    }
 
     protected override void OnClosed(EventArgs e)
     {

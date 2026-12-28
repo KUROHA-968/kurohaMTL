@@ -16,12 +16,14 @@ Run the game in **windowed** or **borderless** mode, start `KurohaMTL.exe`, then
 |---|---|
 | F8 | Drag a box around the game's text (Esc cancels) |
 | F9 | Translate now |
-| F7 | Translate a choice menu: drag a box around all the options. Your F8 text box stays set |
+| F7 | Translate a choice menu: drag a box around all the options. They appear in their own window, and your F8 text box stays set |
 | F10 | Auto mode on/off: translates each new line once it finishes appearing |
-| F11 | Show/hide the translation box |
+| F11 | Show/hide the translation windows |
 | Ctrl+Shift+Q | Quit (or right-click the translation box) |
 
-Drag the translation box anywhere, even over the original text: it is hidden from screen captures, so it won't translate itself. That also hides it from screenshots and most recording software.
+The choices window opens next to the menu you selected. It closes when the next new line in your text box is translated, or right-click it and choose **Hide this window**.
+
+Drag either window anywhere, even over the original text: they are hidden from screen captures, so they won't be translated themselves. That also hides them from screenshots and most recording software.
 
 If the game runs as administrator, run kurohaMTL as administrator too, or the hotkeys may not work while the game is focused.
 

@@ -29,7 +29,7 @@
   "overlay_width": 720,
 
   // --- Hotkeys ---
-  "hotkey_choices": "F7",     // translate a choice menu
+  "hotkey_choices": "F7",     // translate a choice menu, in its own window
   "hotkey_select_region": "F8",
   "hotkey_translate": "F9",
   "hotkey_toggle_auto": "F10",
