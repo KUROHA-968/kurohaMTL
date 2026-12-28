@@ -11,8 +11,8 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 8.0.x
       - run: dotnet test tests/KurohaMTL.Tests -c Release
@@ -27,7 +27,7 @@ jobs:
           $p.WaitForExit()
           if (!(Test-Path publish/config.json)) { throw "config.json was not created on first start" }
           Remove-Item publish/config.json # keep it out of the download, so updating never overwrites settings
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: KurohaMTL-windows
           path: publish
