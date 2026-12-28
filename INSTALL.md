@@ -1,6 +1,6 @@
 # Installing kurohaMTL
 
-You need 64-bit Windows 10 version 2004 or newer, or Windows 11, and a Google account.
+You need 64-bit Windows 10 version 2004 or newer, or Windows 11. You also need a GitHub account to download it.
 
 ## 1. Download
 
@@ -18,33 +18,33 @@ Windows reads the text on screen, so it needs the language installed:
 1. Open **Settings > Time & language > Language** (**Language & region** on Windows 11).
 2. Choose **Add a language**, pick **Japanese** and install it. You don't have to make it your display language.
 
-## 3. Get a Google API key
-
-1. Open the [Google Cloud console](https://console.cloud.google.com) and create a project.
-2. Turn on billing for the project.
-3. Search for **Cloud Translation API** and click **Enable**.
-4. Go to **APIs & Services > Credentials** and choose **Create credentials > API key**.
-5. Edit the key and restrict it to the **Cloud Translation API**.
-
-Google charges by the number of characters, with a free monthly allowance; see [their pricing](https://cloud.google.com/translate/pricing). You can set a quota in the console to cap your use.
-
-## 4. Add the key to your settings
+## 3. Try it
 
 1. Start `KurohaMTL.exe`. The program isn't code-signed, so Windows may show a warning the first time.
-2. Right-click the translation box and choose **Open settings**. This opens `config.json`, which kurohaMTL creates the first time it starts.
-3. Paste your key between the quotes, then save the file:
+2. Run your game in **windowed** or **borderless** mode.
+3. Press **F8** and drag a box around the text, then press **F9** to translate it.
+
+You don't need an account or API key. The other keys are in the [README](README.md#use-it).
+
+## Change settings
+
+Right-click the translation box and choose **Open settings**. This opens `config.json`, which kurohaMTL creates the first time it starts. Save it, then restart kurohaMTL.
+
+## Optional: use Google's official API
+
+The free translator is unofficial, so Google can change it or limit you. If that happens often, use the official API instead. It needs a payment card and charges by the number of characters, with a free monthly allowance; see [their pricing](https://cloud.google.com/translate/pricing).
+
+1. Open the [Google Cloud console](https://console.cloud.google.com), create a project and turn on billing.
+2. Search for **Cloud Translation API** and click **Enable**. You can set a quota there to cap your use.
+3. Go to **APIs & Services > Credentials** and choose **Create credentials > API key**. Restrict it to the **Cloud Translation API**.
+4. In `config.json`, change these two lines, then restart kurohaMTL:
 
    ```
+   "translator": "GoogleTranslateLegitimate",
    "google_api_key": "your-key",
    ```
 
-4. Quit kurohaMTL (**Ctrl+Shift+Q**) and start it again. Settings are read only at startup.
-
-Keep the key private: don't share your `config.json`.
-
-## 5. Try it
-
-Run your game in **windowed** or **borderless** mode. Press **F8** and drag a box around the text, then press **F9** to translate it. The other keys are in the [README](README.md#use-it).
+Instead of saving the key in the file, you can set the `GOOGLE_TRANSLATE_API_KEY` environment variable. Keep the key private: don't share your `config.json`.
 
 ## Updating
 
@@ -56,8 +56,10 @@ If your `config.json` is from the older Ollama or Claude version, rename it firs
 
 | Message | What to do |
 |---|---|
-| No Google API key | Do step 4, then restart kurohaMTL |
-| Google Translate error 400 or 403 | Check that the key is copied in full, the Cloud Translation API is enabled and billing is on |
+| Google is limiting free translations | Wait a few minutes. Auto mode sends the most requests, so turn it off for a while (F10). If it keeps happening, use the official API |
+| Google Translate sent an unexpected reply | The free service may have changed. Look for a newer version, or use the official API |
+| No Google API key | Only the official API needs one. Fill in `google_api_key`, or set `translator` to `GoogleTranslateV2` |
+| Google Translate error 400 or 403 | With the official API, check that the key is copied in full, the Cloud Translation API is enabled and billing is on |
 | Windows has no Japanese OCR installed | Do step 2, then restart kurohaMTL |
 | Problem in config.json | The message says which line or setting is wrong. To start over, rename the file and restart kurohaMTL |
 | Already used by another program | Change that hotkey in `config.json` |

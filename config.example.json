@@ -3,9 +3,10 @@
   // Save the file and restart kurohaMTL to apply changes.
 
   // --- Translation ---
-  // Uses the Google Cloud Translation API v2. Paste your API key here,
-  // or leave this empty and set the GOOGLE_TRANSLATE_API_KEY environment variable.
-  "google_api_key": "",
+  // "GoogleTranslateV2"         = free, no key, unofficial (may stop working or limit you)
+  // "GoogleTranslateLegitimate" = Google's official API, needs a key and billing
+  "translator": "GoogleTranslateV2",
+  "google_api_key": "",       // only for GoogleTranslateLegitimate
   "source_language": "Japanese",
   "target_language": "English",
 

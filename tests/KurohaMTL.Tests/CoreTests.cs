@@ -144,7 +144,12 @@ public sealed class StubApi : IDisposable
             HttpListenerContext ctx;
             try { ctx = await _listener.GetContextAsync(); } catch { return; }
             using (var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8))
-                Requests.Add((JsonDocument.Parse(await reader.ReadToEndAsync()).RootElement, ctx.Request.Headers["X-Goog-Api-Key"]));
+            {
+                string sent = await reader.ReadToEndAsync();
+                if (sent.StartsWith("f.req=")) // the free service takes a form field
+                    sent = WebUtility.UrlDecode(sent["f.req=".Length..]);
+                Requests.Add((JsonDocument.Parse(sent).RootElement, ctx.Request.Headers["X-Goog-Api-Key"]));
+            }
             var (status, body) = _replies.Dequeue();
             ctx.Response.StatusCode = status;
             await ctx.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(body));
@@ -158,9 +163,9 @@ public sealed class StubApi : IDisposable
     public void Dispose() => _listener.Close();
 }
 
-public class GoogleTests
+public class GoogleApiTests
 {
-    private static GoogleTranslator Make(string url, Dictionary<string, string>? glossary = null) =>
+    private static GoogleApiTranslator Make(string url, Dictionary<string, string>? glossary = null) =>
         new(new AppConfig { GoogleApiKey = "test-key", Glossary = glossary ?? new() }, url);
 
     [Fact]
@@ -171,7 +176,7 @@ public class GoogleTests
         var first = await t.TranslateTextAsync("行って\r\nみよう");
         Assert.Equal("Let's go & see.", first.Display);
         Assert.Equal("行って\nみよう", first.Source);
-        Assert.Same(first, await t.TranslateTextAsync("行って\nみよう"));
+        Assert.Equal(first, await t.TranslateTextAsync("行って\nみよう"));
 
         var (body, key) = Assert.Single(api.Requests);
         Assert.Equal(new[] { "行ってみよう" }, api.Lines(0));
@@ -226,4 +231,78 @@ public class GoogleTests
     [Fact]
     public async Task EmptyTextSendsNothing() =>
         Assert.Same(Translation.Empty, await Make("http://localhost:1").TranslateTextAsync(" \n "));
+}
+
+public class GoogleFreeTests
+{
+    private static GoogleFreeTranslator Make(string url, Dictionary<string, string>? glossary = null) =>
+        new(new AppConfig { Glossary = glossary ?? new() }, url);
+
+    private static (int, string) Reply(object translation)
+    {
+        string inner = JsonSerializer.Serialize(new object?[] { null, new object[] { new[] { translation } } });
+        return (200, ")]}'\n\n" + JsonSerializer.Serialize(new object[] { new object?[] { "wrb.fr", "MkEWBc", inner, null, null, null, "generic" }, new object[] { "di", 20 } }));
+    }
+
+    private static (int, string) Ok(params string[] sentences) =>
+        Reply(new object?[] { null, null, null, true, null, sentences.Select(s => new object?[] { s, null }) });
+
+    private static JsonElement Sent(StubApi api, int i) =>
+        JsonDocument.Parse(api.Requests[i].Body[0][0][1].GetString()!).RootElement[0];
+
+    [Fact]
+    public async Task IsTheDefaultAndNeedsNoKey()
+    {
+        Assert.IsType<GoogleFreeTranslator>(Translator.Create(new AppConfig()));
+        Assert.IsType<GoogleApiTranslator>(Translator.Create(new AppConfig { Translator = "googletranslatelegitimate" }));
+
+        using var api = new StubApi(Ok("Good morning.", "Let's go & see."));
+        Assert.Equal("Good morning. Let's go & see.", (await Make(api.Url).TranslateTextAsync("おはよう。\n行こう")).Display);
+        Assert.Equal("MkEWBc", api.Requests[0].Body[0][0][0].GetString());
+        Assert.Equal("generic", api.Requests[0].Body[0][0][3].GetString());
+        Assert.Equal("おはよう。行こう", Sent(api, 0)[0].GetString());
+        Assert.Equal("ja", Sent(api, 0)[1].GetString());
+        Assert.Equal("en", Sent(api, 0)[2].GetString());
+        Assert.Null(api.Requests[0].Key);
+    }
+
+    [Fact]
+    public async Task KnownSpeakerIsNotSentAgain()
+    {
+        using var api = new StubApi(Ok("Aoi"), Ok("Hi"), Ok("Bye"));
+        var t = Make(api.Url);
+        Assert.Equal("Aoi: Hi", (await t.TranslateTextAsync("葵\n「やあ」")).Display);
+        Assert.Equal("Aoi: Bye", (await t.TranslateTextAsync("葵\n「じゃあね」")).Display);
+        Assert.Equal(3, api.Requests.Count);
+    }
+
+    [Fact]
+    public async Task ReadsSingleFormAndUsesGlossary()
+    {
+        using var api = new StubApi(Reply(new object[] { "Aoi is here" }));
+        Assert.Equal("Aoi is here", (await Make(api.Url, new() { ["葵"] = "Aoi" }).TranslateTextAsync("葵だ")).Text);
+        Assert.Equal("Aoiだ", Sent(api, 0)[0].GetString());
+    }
+
+    [Fact]
+    public async Task StopsAskingAfterBeingLimited()
+    {
+        using var api = new StubApi((429, "slow down"));
+        var t = Make(api.Url);
+        for (int i = 0; i < 2; i++)
+            Assert.Contains("limiting", (await Assert.ThrowsAsync<TranslationException>(() => t.TranslateTextAsync("x" + i))).Message);
+        Assert.Single(api.Requests);
+    }
+
+    [Theory]
+    [InlineData(500, "", "error 500")]
+    [InlineData(200, "<html>consent</html>", "unexpected reply")]
+    [InlineData(200, ")]}'\n\n[[\"wrb.fr\",\"MkEWBc\",null]]", "unexpected reply")]
+    [InlineData(200, ")]}'\n\n[[\"er\"]]", "unexpected reply")]
+    public async Task FailuresBecomeReadableErrors(int status, string body, string expected)
+    {
+        using var api = new StubApi((status, body));
+        var e = await Assert.ThrowsAsync<TranslationException>(() => Make(api.Url).TranslateTextAsync("x"));
+        Assert.Contains(expected, e.Message);
+    }
 }

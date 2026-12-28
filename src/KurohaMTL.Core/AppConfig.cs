@@ -7,7 +7,9 @@ namespace KurohaMTL;
 public sealed class AppConfig
 {
     // --- Translation -----------------------------------------------------
-    /// <summary>Google Cloud API key. If empty, GOOGLE_TRANSLATE_API_KEY is used.</summary>
+    /// <summary>"GoogleTranslateV2": free, no key. "GoogleTranslateLegitimate": official Google Cloud API, needs a key.</summary>
+    public string Translator { get; set; } = KurohaMTL.Translator.Free;
+    /// <summary>Google Cloud API key, only for the official API. If empty, GOOGLE_TRANSLATE_API_KEY is used.</summary>
     public string GoogleApiKey { get; set; } = "";
     /// <summary>Language name ("Japanese") or code ("ja").</summary>
     public string SourceLanguage { get; set; } = "Japanese";
@@ -75,6 +77,8 @@ public sealed class AppConfig
 
     public void Validate()
     {
+        if (!new[] { KurohaMTL.Translator.Free, KurohaMTL.Translator.Official }.Contains(Translator, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidDataException($"translator must be \"{KurohaMTL.Translator.Free}\" or \"{KurohaMTL.Translator.Official}\"");
         foreach (string language in new[] { SourceLanguage, TargetLanguage })
             if (LanguageCodes.Find(language) is null)
                 throw new InvalidDataException($"unknown language \"{language}\"; use a name such as \"Japanese\" or a code such as \"ja\"");
