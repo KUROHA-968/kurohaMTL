@@ -17,7 +17,6 @@ public partial class App : Application
     private OverlayWindow? _overlay; // F8 text box
     private OverlayWindow? _choices; // F7 choice menu, shown only when needed
     private ScreenRegion _choicesRegion;
-    private string _lastLine = "";
     private bool _restoreChoices;
     private bool _selecting;
 
@@ -148,12 +147,6 @@ public partial class App : Application
             return;
         }
         _overlay!.ShowResult(r.Source, r.Display);
-        if (r.Source != _lastLine) // the story has moved on, so the player has chosen
-        {
-            _choices!.Hide();
-            _restoreChoices = false;
-        }
-        _lastLine = r.Source;
     }
 
     private void ToggleOverlays()

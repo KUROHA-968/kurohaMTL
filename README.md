@@ -21,7 +21,7 @@ Run the game in **windowed** or **borderless** mode, start `KurohaMTL.exe`, then
 | F11 | Show/hide the translation windows |
 | Ctrl+Shift+Q | Quit (or right-click the translation box) |
 
-The choices window opens next to the menu you selected. It closes when the next new line in your text box is translated, or right-click it and choose **Hide this window**.
+The choices window opens next to the menu you selected. It stays open until you right-click it and choose **Hide this window**. Pressing F7 again reuses it.
 
 Drag either window anywhere, even over the original text: they are hidden from screen captures, so they won't be translated themselves. That also hides them from screenshots and most recording software.
 
