@@ -18,6 +18,8 @@ Windows reads the text on screen, so it needs the language installed:
 1. Open **Settings > Time & language > Language** (**Language & region** on Windows 11).
 2. Choose **Add a language**, pick **Japanese** and install it. You don't have to make it your display language.
 
+If your game is in another language, install that one instead, then choose it in kurohaMTL: right-click the translation box and use **Translate from**. Use **Translate to** for the language you want to read.
+
 ## 3. Try it
 
 1. Start `KurohaMTL.exe`. The program isn't code-signed, so Windows may show a warning the first time.
@@ -60,7 +62,7 @@ If your `config.json` is from the older Ollama or Claude version, rename it firs
 | Google Translate sent an unexpected reply | The free service may have changed. Look for a newer version, or use the official API |
 | No Google API key | Only the official API needs one. Fill in `google_api_key`, or set `translator` to `GoogleTranslateV2` |
 | Google Translate error 400 or 403 | With the official API, check that the key is copied in full, the Cloud Translation API is enabled and billing is on |
-| Windows has no Japanese OCR installed | Do step 2, then restart kurohaMTL |
+| Windows has no Japanese (or other language) OCR installed | Do step 2 for that language, then restart kurohaMTL |
 | Problem in config.json | The message says which line or setting is wrong. To start over, rename the file and restart kurohaMTL |
 | Already used by another program | Change that hotkey in `config.json` |
 

@@ -77,6 +77,27 @@ public class ConfigTests
             HotkeyGesture.Parse(h);
     }
 
+    [Theory]
+    [InlineData("{ // note: \"target_language\": \"no\"\n  \"target_language\" : \"English\", // keep\n  \"glossary\": {\"target_language\": \"葵\"},\n}",
+                "{ // note: \"target_language\": \"no\"\n  \"target_language\" : \"Thai\", // keep\n  \"glossary\": {\"target_language\": \"葵\"},\n}")]
+    [InlineData("{\"font_size\": 20}", "{\n  \"target_language\": \"Thai\",\"font_size\": 20}")]
+    [InlineData("{}", "{\n  \"target_language\": \"Thai\",}")]
+    public void SavesOneValueAndKeepsTheRest(string before, string after)
+    {
+        string path = Write(before);
+        AppConfig.SaveValue(path, "target_language", "Thai");
+        Assert.Equal(after, File.ReadAllText(path));
+        Assert.Equal("Thai", AppConfig.Load(path).TargetLanguage);
+    }
+
+    [Fact]
+    public void SavingLeavesABrokenFileAlone()
+    {
+        string path = Write("{ nope");
+        Assert.ThrowsAny<System.Text.Json.JsonException>(() => AppConfig.SaveValue(path, "target_language", "Thai"));
+        Assert.Equal("{ nope", File.ReadAllText(path));
+    }
+
     [Fact]
     public void CreatesDefaultConfigOnceAndKeepsEdits()
     {
@@ -103,6 +124,10 @@ public class ConfigTests
 
 public class LanguageTests
 {
+    [Fact]
+    public void EveryMenuLanguageIsKnown() =>
+        Assert.All(LanguageCodes.Sources.Concat(LanguageCodes.Targets), l => Assert.Matches("^[a-z]{2}(-[A-Z]{2})?$", LanguageCodes.Find(l)));
+
     [Theory]
     [InlineData("Japanese", "ja")]
     [InlineData("english", "en")]
