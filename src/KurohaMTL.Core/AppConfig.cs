@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -57,6 +58,38 @@ public sealed class AppConfig
         using var defaults = typeof(AppConfig).Assembly.GetManifestResourceStream("config.example.json")!;
         using var file = new FileStream(path, FileMode.CreateNew);
         defaults.CopyTo(file);
+    }
+
+    /// <summary>Changes one text setting in the file and leaves comments and everything else as they are.</summary>
+    public static void SaveValue(string path, string name, string value)
+    {
+        CreateIfMissing(path);
+        byte[] json = Encoding.UTF8.GetBytes(File.ReadAllText(path));
+        byte[] quoted = JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions);
+        int start = -1, end = -1, afterBrace = -1;
+        var reader = new Utf8JsonReader(json, new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        while (reader.Read())
+        {
+            if (afterBrace < 0 && reader.TokenType == JsonTokenType.StartObject)
+                afterBrace = (int)reader.BytesConsumed;
+            if (reader.CurrentDepth != 1 || reader.TokenType != JsonTokenType.PropertyName || !reader.ValueTextEquals(name))
+                continue;
+            reader.Read();
+            start = (int)reader.TokenStartIndex;
+            reader.Skip();
+            end = (int)reader.BytesConsumed;
+        }
+        if (afterBrace < 0)
+            throw new JsonException("no settings found");
+        if (start < 0) // not in the file yet
+        {
+            start = end = afterBrace;
+            quoted = Encoding.UTF8.GetBytes($"\n  \"{name}\": {Encoding.UTF8.GetString(quoted)},");
+        }
+        byte[] updated = [.. json[..start], .. quoted, .. json[end..]];
+        // Write beside the file first, so a crash can't leave half a config.
+        File.WriteAllBytes(path + ".tmp", updated);
+        File.Move(path + ".tmp", path, overwrite: true);
     }
 
     public static AppConfig Load(string path)

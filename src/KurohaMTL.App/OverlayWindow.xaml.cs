@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -14,6 +15,9 @@ public partial class OverlayWindow : Window
     private IntPtr _hwnd;
 
     public event Action? SettingsRequested;
+    public event Action<string>? SourcePicked, TargetPicked;
+    /// <summary>True when the right-click menu opens, false when it closes.</summary>
+    public event Action<bool>? MenuToggled;
 
     /// <summary>True if the user has moved the window since it was last placed.</summary>
     public bool Dragged { get; private set; }
@@ -29,6 +33,13 @@ public partial class OverlayWindow : Window
         FontFamily = new FontFamily(cfg.FontFamily);
         TranslationText.FontSize = cfg.FontSize;
         OriginalText.FontSize = Math.Max(10, cfg.FontSize - 4);
+        ContextMenu!.Opened += (_, _) =>
+        {
+            FillLanguages(SourceMenu, LanguageCodes.Sources, cfg.SourceLanguage, l => SourcePicked?.Invoke(l));
+            FillLanguages(TargetMenu, LanguageCodes.Targets, cfg.TargetLanguage, l => TargetPicked?.Invoke(l));
+            MenuToggled?.Invoke(true);
+        };
+        ContextMenu.Closed += (_, _) => MenuToggled?.Invoke(false);
         MouseLeftButtonDown += (_, e) => 
         {
             if (e.ButtonState != MouseButtonState.Pressed)
@@ -37,6 +48,20 @@ public partial class OverlayWindow : Window
             DragMove();
             Dragged |= Left != left || Top != top;
         };
+    }
+
+    private static void FillLanguages(MenuItem menu, string[] languages, string current, Action<string> picked)
+    {
+        string? code = LanguageCodes.Find(current);
+        if (!languages.Any(l => LanguageCodes.Find(l) == code))
+            languages = [current, .. languages]; // set by hand in config.json
+        menu.Items.Clear();
+        foreach (string language in languages)
+        {
+            var item = new MenuItem { Header = language, IsChecked = LanguageCodes.Find(language) == code };
+            item.Click += (_, _) => picked(language);
+            menu.Items.Add(item);
+        }
     }
 
     protected override void OnSourceInitialized(EventArgs e)

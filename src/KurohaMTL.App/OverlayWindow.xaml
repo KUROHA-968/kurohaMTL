@@ -7,6 +7,9 @@
     <Window.ContextMenu>
         <ContextMenu>
             <MenuItem x:Name="HideItem" Header="Hide this window" Click="OnHide" Visibility="Collapsed" />
+            <MenuItem x:Name="SourceMenu" Header="Translate from" />
+            <MenuItem x:Name="TargetMenu" Header="Translate to" />
+            <Separator />
             <MenuItem Header="Open settings" Click="OnSettings" />
             <MenuItem Header="Quit kurohaMTL" Click="OnQuit" />
         </ContextMenu>

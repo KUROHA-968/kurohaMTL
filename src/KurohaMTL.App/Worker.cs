@@ -11,7 +11,7 @@ internal sealed class Worker(AppConfig cfg)
     private readonly ChangeDetector _detector = new(cfg.ChangeThreshold, cfg.StableFrames);
     private volatile Target? _target;
     private Target? _choices;
-    private volatile bool _auto, _paused, _reset;
+    private volatile bool _auto, _paused, _reset, _newLanguage;
     private int _manual;
 
     /// <summary>The flag is true when the event is about a choice menu, not the text box.</summary>
@@ -47,6 +47,9 @@ internal sealed class Worker(AppConfig cfg)
         _wake.Release();
     }
 
+    /// <summary>Call after changing a language in the settings.</summary>
+    public void LanguageChanged() => _newLanguage = true;
+
     public void Start() => Task.Run(LoopAsync);
 
     private async Task LoopAsync()
@@ -69,6 +72,12 @@ internal sealed class Worker(AppConfig cfg)
 
             try
             {
+                if (_newLanguage)
+                {
+                    _newLanguage = false;
+                    translator = null;
+                    ocr = null;
+                }
                 if (choices is not null)
                     await Task.Delay(200); // let the dimmed selection screen disappear first
                 if (_reset)

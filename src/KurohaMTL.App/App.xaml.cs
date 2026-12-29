@@ -17,7 +17,6 @@ public partial class App : Application
     private OverlayWindow? _overlay; // F8 text box
     private OverlayWindow? _choices; // F7 choice menu, shown only when needed
     private ScreenRegion _choicesRegion;
-    private string _lastLine = "";
     private bool _restoreChoices;
     private bool _selecting;
 
@@ -51,9 +50,15 @@ public partial class App : Application
 
         _overlay = new OverlayWindow(cfg);
         MainWindow = _overlay;
-        _overlay.SettingsRequested += OpenSettings;
         _choices = new OverlayWindow(cfg, choices: true);
-        _choices.SettingsRequested += OpenSettings;
+        foreach (var window in new[] { _overlay, _choices })
+        {
+            window.SettingsRequested += OpenSettings;
+            window.SourcePicked += l => PickLanguage(cfg, "source_language", l);
+            window.TargetPicked += l => PickLanguage(cfg, "target_language", l);
+            // Auto mode must not read the menu if it covers the text box.
+            window.MenuToggled += open => _worker!.Paused = open || _selecting;
+        }
         _overlay.Show();
         _overlay.ShowResult("", $"{cfg.HotkeySelectRegion}: select text box    {cfg.HotkeyTranslate}: translate    " +
                                 $"{cfg.HotkeyToggleAuto}: auto mode    {cfg.HotkeyChoices}: choice menu    {cfg.HotkeyQuit}: quit");
@@ -79,6 +84,32 @@ public partial class App : Application
             _overlay.PlaceNear(saved);
         }
         _worker.Start();
+    }
+
+    private async void PickLanguage(AppConfig cfg, string setting, string language)
+    {
+        if (setting == "source_language")
+            cfg.SourceLanguage = language;
+        else
+            cfg.TargetLanguage = language;
+        _worker!.LanguageChanged();
+
+        string status = $"{cfg.SourceLanguage} → {cfg.TargetLanguage}";
+        try
+        {
+            AppConfig.SaveValue(ConfigPath, setting, language);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _overlay!.SetStatus($"⚠ {status} until you quit; can't save config.json: {e.Message}", _worker.Auto);
+            return;
+        }
+        _overlay!.SetStatus(status, _worker.Auto);
+        if (_worker.HasRegion)
+        {
+            await Task.Delay(400); // let the menu fade out first
+            _worker.TranslateNow(); // show the current text in the new language
+        }
     }
 
     private void OpenSettings()
@@ -116,12 +147,6 @@ public partial class App : Application
             return;
         }
         _overlay!.ShowResult(r.Source, r.Display);
-        if (r.Source != _lastLine) // the story has moved on, so the player has chosen
-        {
-            _choices!.Hide();
-            _restoreChoices = false;
-        }
-        _lastLine = r.Source;
     }
 
     private void ToggleOverlays()
